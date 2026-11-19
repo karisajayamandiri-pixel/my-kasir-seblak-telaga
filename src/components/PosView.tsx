@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   ShoppingCart,
   Plus,
@@ -52,7 +52,7 @@ import {
   generateInvoiceNo,
 } from '../utils/storage';
 import { printReceiptViaBluetooth, isWebBluetoothSupported } from '../utils/bluetoothPrinter';
-import { getBranchName, getBranchById, isPromoActiveForBranch } from '../utils/branchHelper';
+import { getBranchName, getBranchById, isPromoActiveForBranch, isDeliveryEnabledForBranch } from '../utils/branchHelper';
 import { DEFAULT_BUSINESS_NAME } from '../utils/theme';
 
 interface PosViewProps {
@@ -92,8 +92,11 @@ export const PosView: React.FC<PosViewProps> = ({
 }) => {
   const brandName = appSettings?.namaUsaha || DEFAULT_BUSINESS_NAME;
   const currentBranchName = getBranchName(currentUser.cabang, dataCabangList);
-  const currentBranch = getBranchById(currentUser.branchId || currentUser.cabang, dataCabangList);
+  const currentBranch =
+    getBranchById(currentUser.branchId || currentUser.cabang, dataCabangList) ||
+    getBranchById(currentBranchName, dataCabangList);
   const currentCabang = (currentBranchName || currentUser.cabang) as Exclude<Cabang, 'DC PUSAT'>;
+  const isDeliveryEnabled = isDeliveryEnabledForBranch(currentBranch);
   const today = getTodayStr();
 
   // Verification checks
@@ -121,6 +124,16 @@ export const PosView: React.FC<PosViewProps> = ({
   const [biayaPengiriman, setBiayaPengiriman] = useState<number>(0);
   const [inputOngkirText, setInputOngkirText] = useState<string>('');
   const [gabungPesananLain, setGabungPesananLain] = useState<boolean>(false);
+
+  // If Delivery Order is disabled by Owner/Admin Pusat for this branch, switch away from Delivery Order
+  useEffect(() => {
+    if (!isDeliveryEnabled && tipePesanan === 'Delivery Order') {
+      setTipePesanan('Dine In');
+      setBiayaPengiriman(0);
+      setInputOngkirText('');
+      setJarakKm('');
+    }
+  }, [isDeliveryEnabled, tipePesanan]);
 
   // Helper mengurai input jarak ke km (jika input > 20 diasumsikan user mengetik dalam meter, misal 200, 500, 1500)
   const parseDistanceKm = (val: string): number => {
@@ -464,6 +477,13 @@ export const PosView: React.FC<PosViewProps> = ({
 
     // Validasi Delivery Order
     if (tipePesanan === 'Delivery Order') {
+      if (!isDeliveryEnabled) {
+        setPosNotice({
+          title: 'Delivery Order Nonaktif',
+          message: `Layanan Delivery Order untuk cabang ${currentBranchName} sedang dinonaktifkan oleh Owner / Admin Pusat.`,
+        });
+        return;
+      }
       if (!pelangganNama.trim()) {
         setPosNotice({
           title: 'Nama Penerima Diperlukan',
@@ -951,22 +971,37 @@ export const PosView: React.FC<PosViewProps> = ({
 
                 <button
                   type="button"
+                  disabled={!isDeliveryEnabled}
                   onClick={() => {
+                    if (!isDeliveryEnabled) return;
                     setTipePesanan('Delivery Order');
                     if (metodeBayar === 'QRIS') {
                       setNominalBayar(subtotalPesanan + biayaPengiriman);
                     }
                   }}
-                  className={`py-2 px-1 rounded-xl border text-[11px] font-bold flex flex-col items-center justify-center gap-1 cursor-pointer transition ${
-                    tipePesanan === 'Delivery Order'
-                      ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 ring-2 ring-blue-400/20 shadow-xs'
-                      : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+                  title={
+                    isDeliveryEnabled
+                      ? 'Pesanan Delivery Order'
+                      : 'Delivery Order dinonaktifkan oleh Owner / Admin Pusat untuk cabang ini'
+                  }
+                  className={`py-2 px-1 rounded-xl border text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition ${
+                    !isDeliveryEnabled
+                      ? 'border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/50 text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-70'
+                      : tipePesanan === 'Delivery Order'
+                      ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 ring-2 ring-blue-400/20 shadow-xs cursor-pointer'
+                      : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer'
                   }`}
                 >
                   <Truck className="w-3.5 h-3.5" />
-                  <span>DELIVERY</span>
+                  <span>{isDeliveryEnabled ? 'DELIVERY' : 'DELIVERY (OFF)'}</span>
                 </button>
               </div>
+
+              {!isDeliveryEnabled && (
+                <div className="text-[10px] px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
+                  Layanan <b>Delivery Order</b> sedang dinonaktifkan untuk cabang <b>{currentBranchName}</b> oleh Owner / Admin Pusat.
+                </div>
+              )}
 
               {/* Informative micro-badge on stock deduction rules */}
               <div className="text-[10px] px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">

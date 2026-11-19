@@ -1990,6 +1990,7 @@ export default function App() {
             absensiList={absensiList}
             appSettings={appSettings}
             onSaveAppSettings={handleSaveAppSettings}
+            onUpdateCabang={handleUpdateCabang}
             onManualResetSuccess={() => {
               // demo reset completed
             }}

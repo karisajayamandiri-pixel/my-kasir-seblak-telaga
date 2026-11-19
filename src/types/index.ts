@@ -365,6 +365,7 @@ export interface DataCabang {
   bankOrEwallet?: string; // e.g. 'BCA', 'Mandiri', 'BRI', 'BSI', 'GoPay', 'OVO', 'DANA'
   noRekening?: string; // Nomor Rekening Bank / No E-Wallet
   atasNama?: string; // Nama Pemilik Rekening / Akun
+  deliveryEnabled?: boolean; // Aktif/nonaktif layanan Delivery Order di cabang ini (default true)
 }
 
 export type ActiveTab =

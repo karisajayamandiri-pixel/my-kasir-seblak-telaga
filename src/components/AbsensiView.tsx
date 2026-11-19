@@ -25,6 +25,9 @@ import {
   Share2,
   Copy,
   ExternalLink,
+  ChevronLeft,
+  ChevronRight,
+  Save,
 } from 'lucide-react';
 import { Karyawan, Absensi, DataCabang, PengaturanOff, GajiKaryawanSetting, SlipGajiData, AppSettings } from '../types';
 import { getTodayStr, getNowTimeStr, formatRupiah, STORAGE_KEYS, loadFromStorage, saveToStorage } from '../utils/storage';
@@ -120,6 +123,35 @@ export const AbsensiView: React.FC<AbsensiViewProps> = ({
 
   // Search bar input for searching branch name (pengganti tombol atas)
   const [searchCabangInput, setSearchCabangInput] = useState<string>('');
+
+  // Compact Jadwal OFF States
+  const [jadwalOffCabang, setJadwalOffCabang] = useState<string>(() => {
+    if (!isDcPusatOrOwner) return currentBranchName || currentUser.cabang;
+    const firstStore = dataCabangList.find((b) => !b.isPusat && (b.nama || '').trim().toUpperCase() !== 'DC PUSAT');
+    return firstStore?.nama || dataCabangList[0]?.nama || '';
+  });
+  const [showPickerJadwalOffCabang, setShowPickerJadwalOffCabang] = useState<boolean>(false);
+  const [jadwalOffWeekOffset, setJadwalOffWeekOffset] = useState<number>(0);
+
+  // Inline 1-row quota draft for selected branch
+  const [inlineQuotaDraft, setInlineQuotaDraft] = useState<{
+    senin: number;
+    selasa: number;
+    rabu: number;
+    kamis: number;
+    jumat: number;
+    sabtu: number;
+    minggu: number;
+  }>({ senin: 1, selasa: 1, rabu: 1, kamis: 1, jumat: 1, sabtu: 0, minggu: 0 });
+  const [inlineQuotaSavedMsg, setInlineQuotaSavedMsg] = useState<string | null>(null);
+
+  // Calendar Popup Modal for "Atur Tanggal OFF" (triggered when clicking employee name)
+  const [calendarOffEmp, setCalendarOffEmp] = useState<Karyawan | null>(null);
+  const [calendarMonthStr, setCalendarMonthStr] = useState<string>(today.substring(0, 7));
+  const [calendarSelectedDates, setCalendarSelectedDates] = useState<string[]>([]);
+  const [calendarInitialDates, setCalendarInitialDates] = useState<string[]>([]);
+  const [calendarNote, setCalendarNote] = useState<string>('');
+  const [calendarError, setCalendarError] = useState<string | null>(null);
 
   // BottomSheetPicker Open States (Menggantikan semua dropdown select bawaan)
   const [showPickerTab1Cabang, setShowPickerTab1Cabang] = useState<boolean>(false);
@@ -599,6 +631,217 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
     };
   };
 
+  // Sync jadwalOffCabang when dataCabangList loads asynchronously
+  useEffect(() => {
+    if (!isDcPusatOrOwner) {
+      const myBranch = currentBranchName || currentUser.cabang;
+      if (myBranch && jadwalOffCabang !== myBranch) {
+        setJadwalOffCabang(myBranch);
+      }
+      return;
+    }
+    if (jadwalOffCabang === 'Semua' && dataCabangList.length > 0) {
+      // Only keep 'Semua' if user explicitly chose it or wait - keep initial default to first store branch if none matches
+      return;
+    }
+    if (!jadwalOffCabang && dataCabangList.length > 0) {
+      const firstStore = dataCabangList.find((b) => !b.isPusat && (b.nama || '').trim().toUpperCase() !== 'DC PUSAT');
+      setJadwalOffCabang(firstStore?.nama || dataCabangList[0]?.nama || 'Semua');
+    }
+  }, [dataCabangList, isDcPusatOrOwner, currentBranchName, currentUser.cabang, jadwalOffCabang]);
+
+  // Sync inline quota draft whenever selected branch or pengaturanOffList changes
+  useEffect(() => {
+    if (!jadwalOffCabang || jadwalOffCabang === 'Semua') return;
+    const branchObj = dataCabangList.find(
+      (b) => b.nama === jadwalOffCabang || b.id === jadwalOffCabang || b.branchId === jadwalOffCabang
+    );
+    const branchKey = branchObj?.branchId || branchObj?.id || jadwalOffCabang;
+    const setting = getBranchPengaturanOff(branchKey, branchObj?.nama || jadwalOffCabang);
+    setInlineQuotaDraft({
+      senin: setting.senin ?? 0,
+      selasa: setting.selasa ?? 0,
+      rabu: setting.rabu ?? 0,
+      kamis: setting.kamis ?? 0,
+      jumat: setting.jumat ?? 0,
+      sabtu: setting.sabtu ?? 0,
+      minggu: setting.minggu ?? 0,
+    });
+  }, [jadwalOffCabang, dataCabangList, pengaturanOffList]);
+
+  // Helper: format Date object as local YYYY-MM-DD
+  const toLocalYmd = (d: Date): string => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+
+  // Helper: compute Monday..Sunday dates for today + jadwalOffWeekOffset
+  const getWeekDaysMonToSun = (baseYmd: string, weekOffset: number) => {
+    const base = new Date(baseYmd + 'T00:00:00');
+    const diffToMon = (base.getDay() + 6) % 7;
+    const monday = new Date(base.getFullYear(), base.getMonth(), base.getDate() - diffToMon + weekOffset * 7);
+    const dayMeta: Array<{
+      key: 'senin' | 'selasa' | 'rabu' | 'kamis' | 'jumat' | 'sabtu' | 'minggu';
+      label: string;
+      shortLabel: string;
+    }> = [
+      { key: 'senin', label: 'Senin', shortLabel: 'Sen' },
+      { key: 'selasa', label: 'Selasa', shortLabel: 'Sel' },
+      { key: 'rabu', label: 'Rabu', shortLabel: 'Rab' },
+      { key: 'kamis', label: 'Kamis', shortLabel: 'Kam' },
+      { key: 'jumat', label: 'Jumat', shortLabel: 'Jum' },
+      { key: 'sabtu', label: 'Sabtu', shortLabel: 'Sab' },
+      { key: 'minggu', label: 'Minggu', shortLabel: 'Min' },
+    ];
+    return dayMeta.map((meta, idx) => {
+      const dt = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + idx);
+      const dateStr = toLocalYmd(dt);
+      return {
+        ...meta,
+        dateStr,
+        shortDate: `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}`,
+      };
+    });
+  };
+
+  const handleSaveInlineQuota = () => {
+    if (!onSavePengaturanOff || jadwalOffCabang === 'Semua') return;
+    const branchObj = dataCabangList.find(
+      (b) => b.nama === jadwalOffCabang || b.id === jadwalOffCabang || b.branchId === jadwalOffCabang
+    );
+    const branchKey = branchObj?.branchId || branchObj?.id || jadwalOffCabang;
+    const branchName = branchObj?.nama || jadwalOffCabang;
+    const updatedPo: PengaturanOff = {
+      id: 'poff-' + branchKey,
+      cabangId: branchKey,
+      cabangNama: branchName,
+      senin: Math.max(0, Number(inlineQuotaDraft.senin) || 0),
+      selasa: Math.max(0, Number(inlineQuotaDraft.selasa) || 0),
+      rabu: Math.max(0, Number(inlineQuotaDraft.rabu) || 0),
+      kamis: Math.max(0, Number(inlineQuotaDraft.kamis) || 0),
+      jumat: Math.max(0, Number(inlineQuotaDraft.jumat) || 0),
+      sabtu: Math.max(0, Number(inlineQuotaDraft.sabtu) || 0),
+      minggu: Math.max(0, Number(inlineQuotaDraft.minggu) || 0),
+      updatedAt: new Date().toISOString(),
+      updatedBy: currentUser.nama,
+    };
+    onSavePengaturanOff(updatedPo);
+    setInlineQuotaSavedMsg('Tersimpan');
+    setTimeout(() => setInlineQuotaSavedMsg(null), 1800);
+  };
+
+  const openCalendarOffModal = (emp: Karyawan, focusDateStr?: string) => {
+    if (!isDcPusatOrOwner) return;
+    const existingOffDates = absensiList
+      .filter((a) => (a.karyawanId === emp.id || a.karyawan_id === emp.id) && a.status === 'Off')
+      .map((a) => a.tanggal)
+      .sort();
+    setCalendarOffEmp(emp);
+    setCalendarInitialDates(existingOffDates);
+    setCalendarSelectedDates(existingOffDates);
+    setCalendarMonthStr((focusDateStr || today).substring(0, 7));
+    setCalendarNote('');
+    setCalendarError(null);
+  };
+
+  const handleToggleCalendarDate = (dateStr: string) => {
+    if (!calendarOffEmp) return;
+    setCalendarError(null);
+
+    if (calendarSelectedDates.includes(dateStr)) {
+      setCalendarSelectedDates((prev) => prev.filter((d) => d !== dateStr));
+      return;
+    }
+
+    // Validate branch daily OFF quota before adding date
+    const empBranchName = getBranchName(calendarOffEmp.cabang, dataCabangList) || calendarOffEmp.cabang;
+    const branchKey = calendarOffEmp.branchId || calendarOffEmp.cabang_id || empBranchName;
+    const branchSetting = getBranchPengaturanOff(branchKey, empBranchName);
+    const dayKey = getHariFromDate(dateStr);
+    const maxQuota = branchSetting[dayKey] ?? 0;
+
+    if (maxQuota === 0) {
+      setCalendarError(`Kuota OFF ${empBranchName} hari ${dayKey} adalah 0.`);
+      return;
+    }
+
+    const otherOffCount = absensiList.filter((a) => {
+      const aBranch = getBranchName(a.cabang_id || a.cabang, dataCabangList) || a.cabang;
+      return (
+        (aBranch === empBranchName || a.cabang_id === branchKey || a.cabang === calendarOffEmp.cabang) &&
+        a.tanggal === dateStr &&
+        a.status === 'Off' &&
+        a.karyawanId !== calendarOffEmp.id &&
+        a.karyawan_id !== calendarOffEmp.id
+      );
+    }).length;
+
+    if (otherOffCount >= maxQuota) {
+      setCalendarError(`Kuota OFF ${dateStr} (${dayKey}) penuh (${otherOffCount}/${maxQuota}).`);
+      return;
+    }
+
+    setCalendarSelectedDates((prev) => [...prev, dateStr].sort());
+  };
+
+  const handleSaveCalendarOff = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!calendarOffEmp) return;
+
+    const toAdd = calendarSelectedDates.filter((d) => !calendarInitialDates.includes(d));
+    const toRemove = calendarInitialDates.filter((d) => !calendarSelectedDates.includes(d));
+
+    // Delete unchecked OFF records
+    if (onDeleteAbsensi) {
+      toRemove.forEach((dateStr) => {
+        const rec = absensiList.find(
+          (a) =>
+            (a.karyawanId === calendarOffEmp.id || a.karyawan_id === calendarOffEmp.id) &&
+            a.tanggal === dateStr &&
+            a.status === 'Off'
+        );
+        if (rec) {
+          onDeleteAbsensi(rec.id);
+        }
+      });
+    }
+
+    // Create new OFF records
+    const empBranchName = getBranchName(calendarOffEmp.cabang, dataCabangList) || calendarOffEmp.cabang;
+    const empBranchKey = calendarOffEmp.branchId || calendarOffEmp.cabang_id || empBranchName;
+    toAdd.forEach((dateStr, idx) => {
+      const existingRecord = absensiList.find(
+        (a) => (a.karyawanId === calendarOffEmp.id || a.karyawan_id === calendarOffEmp.id) && a.tanggal === dateStr
+      );
+      const scheduledAbsen: Absensi = {
+        id: existingRecord
+          ? existingRecord.id
+          : `abs-${Date.now()}-${idx}-${dateStr}-${calendarOffEmp.id.slice(-4)}`,
+        tanggal: dateStr,
+        cabang: empBranchName,
+        cabang_id: empBranchKey,
+        karyawanId: calendarOffEmp.id,
+        karyawan_id: calendarOffEmp.id,
+        nama: calendarOffEmp.nama,
+        nik: calendarOffEmp.nik || '',
+        jabatan: calendarOffEmp.jabatan,
+        kasirBertugas: currentUser.nama,
+        jamMasuk: '-',
+        jamPulang: '-',
+        durasi: '-',
+        status: 'Off',
+        keterangan: calendarNote.trim()
+          ? `Off: ${calendarNote.trim()}`
+          : `Jadwal OFF (${currentUser.nama})`,
+      };
+      onAddAbsensi(scheduledAbsen);
+    });
+
+    setCalendarOffEmp(null);
+  };
+
   // Buka Modal Setting Maks. OFF/Hari per Cabang
   const openSettingOffModal = (branch: DataCabang) => {
     const branchKey = branch.branchId || branch.id;
@@ -834,7 +1077,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
           }`}
         >
           <Coffee className="w-4 h-4" />
-          <span>Jadwal OFF Karyawan (Per Cabang)</span>
+          <span>Jadwal OFF Karyawan</span>
           <span className="px-1.5 py-0.5 rounded-full bg-purple-100 text-purple-800 text-[10px] font-black">
             Dinamis
           </span>
@@ -850,7 +1093,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
           }`}
         >
           <FileSpreadsheet className="w-4 h-4" />
-          <span>Laporan Absensi Bulanan (1 Bulan Full & Gaji)</span>
+          <span>Laporan Absensi &amp; Gaji Bulanan</span>
         </button>
       </div>
 
@@ -1361,264 +1604,297 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
     </div>
   )}
 
-  {/* TAB 2: JADWAL OFF KARYAWAN (DINAMIS DARI DATABASE MASTER) */}
-  {activeSubTab === 'jadwalOff' && (
-    <div className="space-y-6">
-      {/* Header Info */}
-      <div className="bg-gradient-to-r from-purple-50 via-indigo-50 to-purple-50 p-5 rounded-3xl border-2 border-purple-200 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <Coffee className="w-5 h-5 text-purple-700" />
-            <h3 className="text-base font-black text-purple-950">
-              Jadwal OFF Karyawan (Dinamis dari Database Master)
-            </h3>
+  {/* TAB 2: JADWAL OFF KARYAWAN (COMPACT TABLE VIEW) */}
+  {activeSubTab === 'jadwalOff' && (() => {
+    const weekDays = getWeekDaysMonToSun(today, jadwalOffWeekOffset);
+    const weekRangeLabel = `${weekDays[0].shortDate} – ${weekDays[6].shortDate}`;
+
+    const selectedBranchObj =
+      jadwalOffCabang === 'Semua'
+        ? undefined
+        : dataCabangList.find(
+            (b) => b.nama === jadwalOffCabang || b.id === jadwalOffCabang || b.branchId === jadwalOffCabang
+          );
+
+    const visibleEmployees = karyawanList
+      .filter((k) => {
+        const empBranchName = getBranchName(k.cabang_id || k.branchId || k.cabang, dataCabangList) || k.cabang || '';
+        const matchSearchCabang =
+          !searchCabangInput.trim() ||
+          empBranchName.toLowerCase().includes(searchCabangInput.toLowerCase().trim()) ||
+          (k.nama || '').toLowerCase().includes(searchCabangInput.toLowerCase().trim());
+
+        if (!matchSearchCabang) return false;
+        if (jadwalOffCabang === 'Semua') return true;
+        if (!selectedBranchObj) return empBranchName === jadwalOffCabang || k.cabang === jadwalOffCabang;
+
+        const bKey = selectedBranchObj.branchId || selectedBranchObj.id;
+        return (
+          k.cabang_id === bKey ||
+          k.branchId === bKey ||
+          k.cabang_id === selectedBranchObj.id ||
+          k.cabang === selectedBranchObj.nama ||
+          empBranchName === selectedBranchObj.nama
+        );
+      })
+      .sort((a, b) => (a.nama || '').localeCompare(b.nama || ''));
+
+    return (
+      <div className="space-y-3">
+        {/* 1. Top Toolbar: Pilih Cabang Dropdown + Week Switcher */}
+        <div className="bg-white dark:bg-slate-900 px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 min-w-[200px] flex-1 sm:flex-initial">
+            <span className="text-xs font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">
+              Cabang:
+            </span>
+            <div className="min-w-[190px] flex-1 sm:w-56">
+              <BottomSheetPickerTrigger
+                size="sm"
+                valueTitle={jadwalOffCabang === 'Semua' ? 'Semua Cabang' : jadwalOffCabang}
+                onClick={() => {
+                  if (isDcPusatOrOwner) setShowPickerJadwalOffCabang(true);
+                }}
+                disabled={!isDcPusatOrOwner}
+                icon={<Building2 size={14} />}
+              />
+              <BottomSheetPicker
+                isOpen={showPickerJadwalOffCabang}
+                onClose={() => setShowPickerJadwalOffCabang(false)}
+                title="Pilih Cabang Jadwal OFF"
+                selectedId={jadwalOffCabang}
+                onSelect={(opt) => setJadwalOffCabang(String(opt.id))}
+                options={[
+                  { id: 'Semua', title: 'Semua Cabang', subtitle: 'Tampilkan seluruh cabang dalam 1 tabel' },
+                  ...dataCabangList.map((b) => ({
+                    id: b.nama,
+                    title: b.nama,
+                    subtitle: b.isPusat ? 'Pusat Distribusi' : 'Cabang Toko',
+                    badge: b.kode,
+                  })),
+                ]}
+              />
+            </div>
           </div>
-          <p className="text-xs text-purple-800 leading-relaxed max-w-3xl">
-            Data cabang diambil langsung dari <strong>data_cabang</strong> dan karyawan dari <strong>data_karyawan</strong>.
-            Batas <strong>Maks. OFF/Hari</strong> diatur 0-5+ per hari (Senin-Minggu) per cabang.
-            Nilai <strong>0 = Full Team ("Tidak ada OFF")</strong>. Jadwal OFF otomatis terhubung ke <strong>Laporan Absensi Bulanan</strong> untuk perhitungan gaji.
-          </p>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            {/* Compact Week Switcher */}
+            <div className="inline-flex items-center bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setJadwalOffWeekOffset((v) => v - 1)}
+                className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer transition"
+                title="Minggu Sebelumnya"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <span className="px-2.5 font-bold text-slate-700 dark:text-slate-200 tabular-nums whitespace-nowrap">
+                {weekRangeLabel}
+              </span>
+              <button
+                type="button"
+                onClick={() => setJadwalOffWeekOffset((v) => v + 1)}
+                className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer transition"
+                title="Minggu Berikutnya"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+              {jadwalOffWeekOffset !== 0 && (
+                <button
+                  type="button"
+                  onClick={() => setJadwalOffWeekOffset(0)}
+                  className="ml-0.5 px-2 py-1 rounded-lg bg-orange-100 dark:bg-orange-950 text-orange-700 dark:text-orange-300 text-[10px] font-bold cursor-pointer whitespace-nowrap"
+                >
+                  Minggu Ini
+                </button>
+              )}
+            </div>
+
+            {isDcPusatOrOwner && (
+              <span className="text-[11px] text-slate-400 dark:text-slate-500 hidden md:inline">
+                Klik nama karyawan untuk atur tanggal OFF
+              </span>
+            )}
+          </div>
         </div>
 
-      </div>
+        {/* 2. Compact 1-Row Horizontal Setting Kuota OFF (7 Columns Senin-Minggu) */}
+        {jadwalOffCabang !== 'Semua' ? (
+          <div className="bg-white dark:bg-slate-900 px-3.5 py-2 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+            <div className="min-w-[580px] flex items-center gap-3">
+              <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+                Kuota OFF/Hari:
+              </span>
 
-      {/* Group by Cabang (Dinamis dari dataCabangList, difilter oleh Pencarian Cabang) */}
-      <div className="space-y-6">
-        {(() => {
-          const filteredBranches = dataCabangList.filter((branch) => {
-            if (!searchCabangInput.trim()) return true;
-            const term = searchCabangInput.toLowerCase().trim();
-            return (
-              branch.nama.toLowerCase().includes(term) ||
-              (branch.branchId && branch.branchId.toLowerCase().includes(term)) ||
-              (branch.id && branch.id.toLowerCase().includes(term))
-            );
-          });
-
-          if (filteredBranches.length === 0) {
-            return (
-              <div className="p-8 text-center bg-white rounded-3xl border border-slate-200 text-slate-500 text-xs">
-                Tidak ada cabang yang cocok dengan pencarian &quot;{searchCabangInput}&quot;.
+              <div className="grid grid-cols-7 gap-1.5 flex-1">
+                {weekDays.map((day) => (
+                  <label
+                    key={day.key}
+                    className="flex items-center justify-between gap-1 px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                  >
+                    <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                      {day.shortLabel}
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={20}
+                      disabled={!isDcPusatOrOwner}
+                      value={inlineQuotaDraft[day.key]}
+                      onChange={(e) => {
+                        const val = Math.max(0, parseInt(e.target.value, 10) || 0);
+                        setInlineQuotaDraft((prev) => ({ ...prev, [day.key]: val }));
+                      }}
+                      className="w-10 py-0.5 px-1 text-center text-xs font-black tabular-nums bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-orange-500 disabled:opacity-75"
+                    />
+                  </label>
+                ))}
               </div>
-            );
-          }
 
-          return filteredBranches.map((branch) => {
-          const branchKey = branch.branchId || branch.id;
-          const branchSetting = getBranchPengaturanOff(branchKey, branch.nama);
-
-          const branchEmployees = karyawanList
-            .filter(
-              (k) =>
-                k.cabang_id === branchKey ||
-                k.branchId === branchKey ||
-                k.cabang_id === branch.id ||
-                k.cabang === branch.nama
-            )
-            .sort((a, b) => (a.nama || '').localeCompare(b.nama || ''));
-
-          const daysKeys: Array<'senin' | 'selasa' | 'rabu' | 'kamis' | 'jumat' | 'sabtu' | 'minggu'> = [
-            'senin',
-            'selasa',
-            'rabu',
-            'kamis',
-            'jumat',
-            'sabtu',
-            'minggu',
-          ];
-
-          return (
-            <div
-              key={branch.id}
-              className="bg-white rounded-3xl border-2 border-slate-200 overflow-hidden shadow-xs hover:shadow-sm transition"
-            >
-              {/* Branch Quota Header */}
-              <div className="bg-slate-50/90 border-b border-slate-200 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="w-8 h-8 rounded-xl bg-purple-100 text-purple-700 font-black text-xs flex items-center justify-center">
-                      <Building2 className="w-4 h-4" />
+              {isDcPusatOrOwner && (
+                <div className="flex items-center gap-2 shrink-0">
+                  {inlineQuotaSavedMsg && (
+                    <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                      {inlineQuotaSavedMsg}
                     </span>
-                    <h4 className="text-base font-black text-slate-800">
-                      {branch.nama}
-                    </h4>
-                    {branch.kode && (
-                      <span className="px-2 py-0.5 rounded-md bg-slate-200/80 text-slate-700 text-[10px] font-bold">
-                        Kode: {branch.kode}
-                      </span>
-                    )}
-                    <span className="px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-800 text-[11px] font-bold">
-                      {branchEmployees.length} Karyawan Terdaftar
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-500">
-                    Aturan kuota maksimal karyawan yang diizinkan libur shift (OFF) per hari:
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {isDcPusatOrOwner && (
-                    <button
-                      type="button"
-                      onClick={() => openSettingOffModal(branch)}
-                      className="px-3 py-1.5 bg-white hover:bg-purple-50 text-purple-700 border border-purple-300 font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-xs transition cursor-pointer"
-                    >
-                      <Settings className="w-3.5 h-3.5" />
-                      <span>Setting Kuota Maks. OFF/Hari</span>
-                    </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={handleSaveInlineQuota}
+                    className="px-3 py-1.5 bg-slate-900 dark:bg-orange-600 hover:bg-black dark:hover:bg-orange-700 text-white text-[11px] font-bold rounded-lg flex items-center gap-1 cursor-pointer transition whitespace-nowrap"
+                  >
+                    <Save className="w-3 h-3" />
+                    <span>Simpan</span>
+                  </button>
                 </div>
-              </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="bg-slate-50 dark:bg-slate-900 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400">
+            Pilih cabang spesifik pada dropdown di atas untuk mengedit kuota OFF harian (Senin–Minggu).
+          </div>
+        )}
 
-              {/* Quota Indicators for the 7 Days of the Week */}
-              <div className="p-4 bg-slate-50/40 border-b border-slate-100 grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">
-                {daysKeys.map((day) => {
-                  const quota = branchSetting[day] ?? 0;
-                  const isFullTeam = quota === 0;
+        {/* 3. Compact Table (Horizontally Scrollable on Mobile) */}
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+          <table className="w-full min-w-[700px] text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-slate-50 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                <th className="py-2.5 px-3 sticky left-0 z-10 bg-slate-50 dark:bg-slate-800 min-w-[150px] border-r border-slate-200/70 dark:border-slate-700">
+                  Nama Karyawan
+                </th>
+                <th className="py-2.5 px-2.5 whitespace-nowrap">Jabatan</th>
+                {weekDays.map((day) => {
+                  const isTodayCol = day.dateStr === today;
                   return (
-                    <div
-                      key={day}
-                      className={`p-2.5 rounded-xl border text-center transition ${
-                        isFullTeam
-                          ? 'bg-emerald-50/80 border-emerald-300 text-emerald-900'
-                          : 'bg-purple-50/60 border-purple-200 text-purple-900'
+                    <th
+                      key={day.key}
+                      className={`py-2 px-2 text-center whitespace-nowrap ${
+                        isTodayCol ? 'bg-orange-50/70 dark:bg-orange-950/30 text-orange-700 dark:text-orange-300' : ''
                       }`}
                     >
-                      <span className="text-[10px] uppercase font-bold tracking-wider block opacity-75">
-                        {day}
-                      </span>
-                      <span className="text-xs font-black block mt-0.5">
-                        {isFullTeam ? (
-                          <span className="text-emerald-700">0 (Tidak ada OFF)</span>
-                        ) : (
-                          <span className="text-purple-700">Maks {quota} Orang</span>
-                        )}
-                      </span>
-                      <span className="text-[9px] block opacity-70 mt-0.5">
-                        {isFullTeam ? 'Full Team Wajib Masuk' : `Boleh Libur: ${quota} Org`}
-                      </span>
-                    </div>
+                      <div className="font-bold">{day.label}</div>
+                      <div className="text-[10px] font-normal text-slate-400 tabular-nums">
+                        {day.shortDate}
+                      </div>
+                    </th>
                   );
                 })}
-              </div>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {visibleEmployees.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="py-8 px-4 text-center text-xs text-slate-400 dark:text-slate-500">
+                    Tidak ada karyawan ditemukan untuk cabang ini.
+                  </td>
+                </tr>
+              ) : (
+                visibleEmployees.map((emp) => {
+                  const empBranchName = getBranchName(emp.cabang_id || emp.branchId || emp.cabang, dataCabangList) || emp.cabang;
+                  return (
+                    <tr
+                      key={emp.id}
+                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                    >
+                      <td className="py-2 px-3 sticky left-0 z-10 bg-white dark:bg-slate-900 border-r border-slate-100 dark:border-slate-800">
+                        {isDcPusatOrOwner ? (
+                          <button
+                            type="button"
+                            onClick={() => openCalendarOffModal(emp)}
+                            className="font-bold text-slate-800 dark:text-slate-100 hover:text-orange-600 dark:hover:text-orange-400 hover:underline text-left whitespace-nowrap cursor-pointer transition block"
+                            title="Klik untuk atur tanggal OFF di kalender"
+                          >
+                            {emp.nama}
+                          </button>
+                        ) : (
+                          <span className="font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap block">
+                            {emp.nama}
+                          </span>
+                        )}
+                        {jadwalOffCabang === 'Semua' && (
+                          <span className="text-[10px] text-slate-400 dark:text-slate-500 block whitespace-nowrap">
+                            {empBranchName}
+                          </span>
+                        )}
+                      </td>
 
-              {/* Employees List for this Branch (Filtered by cabang_id, Sorted A-Z) */}
-              <div className="p-5 space-y-3">
-                {branchEmployees.length === 0 ? (
-                  <div className="p-6 text-center text-slate-400 text-xs italic bg-slate-50 rounded-2xl border border-dashed border-slate-200">
-                    Belum ada karyawan terdaftar untuk cabang {branch.nama}. Tambah karyawan baru di menu <strong>Data Karyawan</strong>.
-                  </div>
-                ) : (
-                  <div className="divide-y divide-slate-100">
-                    {branchEmployees.map((emp) => {
-                      // Find all scheduled OFF records for this employee
-                      const empOffSchedules = absensiList
-                        .filter(
+                      <td className="py-2 px-2.5 text-[11px] text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                        {emp.jabatan}
+                      </td>
+
+                      {weekDays.map((day) => {
+                        const rec = absensiList.find(
                           (a) =>
                             (a.karyawanId === emp.id || a.karyawan_id === emp.id) &&
-                            a.status === 'Off'
-                        )
-                        .sort((a, b) => a.tanggal.localeCompare(b.tanggal));
+                            a.tanggal === day.dateStr
+                        );
+                        const isTodayCol = day.dateStr === today;
 
-                      return (
-                        <div
-                          key={emp.id}
-                          className="py-3.5 first:pt-0 last:pb-0 flex flex-col md:flex-row md:items-center justify-between gap-3"
-                        >
-                          {/* Karyawan Profile */}
-                          <div className="flex items-center gap-3 min-w-0 md:w-1/3">
-                            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-purple-500 to-indigo-600 text-white font-black text-sm flex items-center justify-center shrink-0 shadow-xs">
-                              {emp.nama.charAt(0).toUpperCase()}
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <h5 className="font-black text-slate-800 text-sm truncate">
-                                  {emp.nama}
-                                </h5>
-                                {emp.nik && (
-                                  <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-mono font-bold">
-                                    NIK: {emp.nik}
-                                  </span>
-                                )}
-                              </div>
-                              <span className="text-[11px] text-slate-500 block truncate">
-                                {emp.jabatan} • Cabang: {emp.cabang}
+                        return (
+                          <td
+                            key={day.key}
+                            onClick={() => {
+                              if (isDcPusatOrOwner) openCalendarOffModal(emp, day.dateStr);
+                            }}
+                            className={`py-2 px-2 text-center align-middle ${
+                              isTodayCol ? 'bg-orange-50/30 dark:bg-orange-950/10' : ''
+                            } ${isDcPusatOrOwner ? 'cursor-pointer hover:bg-slate-100/70 dark:hover:bg-slate-800/70' : ''}`}
+                          >
+                            {rec?.status === 'Off' ? (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800 text-[10px] font-bold whitespace-nowrap">
+                                <span className="w-1.5 h-1.5 rounded-full bg-red-600 shrink-0" />
+                                OFF
                               </span>
-                            </div>
-                          </div>
-
-                          {/* Scheduled OFF Badges */}
-                          <div className="flex-1 flex flex-wrap items-center gap-1.5">
-                            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block w-full sm:w-auto sm:mr-1">
-                              Jadwal OFF:
-                            </span>
-                            {empOffSchedules.length > 0 ? (
-                              empOffSchedules.map((offItem) => {
-                                const dayName = getHariFromDate(offItem.tanggal);
-                                return (
-                                  <div
-                                    key={offItem.id}
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-purple-50 border border-purple-200 text-purple-900 text-xs font-semibold shadow-2xs"
-                                  >
-                                    <Calendar className="w-3.5 h-3.5 text-purple-600 shrink-0" />
-                                    <span>
-                                      {offItem.tanggal}{' '}
-                                      <strong className="uppercase">({dayName})</strong>
-                                    </span>
-                                    {isDcPusatOrOwner && (
-                                      <button
-                                        type="button"
-                                        onClick={() => setDeletingAbsenTarget(offItem)}
-                                        className="text-purple-400 hover:text-red-600 p-0.5 transition cursor-pointer"
-                                        title="Batalkan Jadwal OFF"
-                                      >
-                                        <X className="w-3 h-3" />
-                                      </button>
-                                    )}
-                                  </div>
-                                );
-                              })
+                            ) : rec?.status === 'Tepat Waktu' || rec?.status === 'Terlambat' ? (
+                              <Check
+                                className="w-4 h-4 text-emerald-600 dark:text-emerald-400 mx-auto stroke-[2.5]"
+                                aria-label="Masuk"
+                              />
+                            ) : rec?.status === 'Libur' ? (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-semibold">
+                                Libur
+                              </span>
+                            ) : rec?.status === 'Izin' || rec?.status === 'Sakit' ? (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-[10px] font-semibold">
+                                {rec.status}
+                              </span>
                             ) : (
-                              <span className="text-slate-400 text-xs italic">
-                                Belum ada tanggal OFF terjadwal
-                              </span>
+                              <span className="text-slate-300 dark:text-slate-600 font-bold">-</span>
                             )}
-                          </div>
-
-                          {/* Action Button */}
-                          {isDcPusatOrOwner && (
-                            <div className="shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setScheduleKaryawanId(emp.id);
-                                  setScheduleJenis('Off');
-                                  setScheduleTanggal(today);
-                                  setScheduleKeterangan('');
-                                  setScheduleModalError(null);
-                                  setScheduleModalSuccess(null);
-                                  setShowScheduleModal(true);
-                                }}
-                                className="px-3 py-1.5 bg-slate-100 hover:bg-purple-100 text-slate-700 hover:text-purple-800 font-bold rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                                <span>+ Atur Tanggal OFF</span>
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-          );
-        });
-      })()}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
-    </div>
-  )}
+    );
+  })()}
 
   {/* TAB 3: LAPORAN ABSENSI BULANAN (1 BULAN FULL & GAJI) */}
   {activeSubTab === 'laporanBulanan' && (
@@ -1630,7 +1906,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
             <div className="flex items-center gap-2">
               <FileSpreadsheet className="w-5 h-5 text-indigo-600" />
               <h3 className="text-lg font-black text-slate-800 dark:text-slate-100">
-                Laporan Absensi Bulanan (1 Bulan Full &amp; Perhitungan Gaji)
+                Laporan Absensi &amp; Gaji Bulanan
               </h3>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
@@ -3109,6 +3385,198 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
           </div>
         </div>
       )}
+
+      {/* MODAL KALENDER ATUR TANGGAL OFF KARYAWAN (Triggered by clicking employee name) */}
+      {calendarOffEmp && isDcPusatOrOwner && (() => {
+        const [yr, mo] = calendarMonthStr.split('-').map(Number);
+        const firstDayOfMonth = new Date(yr, mo - 1, 1);
+        const daysInMonth = new Date(yr, mo, 0).getDate();
+        const startOffset = (firstDayOfMonth.getDay() + 6) % 7; // Mon=0..Sun=6
+        const monthLabel = firstDayOfMonth.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+        const empBranchName = getBranchName(calendarOffEmp.cabang, dataCabangList) || calendarOffEmp.cabang;
+        const empBranchKey = calendarOffEmp.branchId || calendarOffEmp.cabang_id || empBranchName;
+        const branchSetting = getBranchPengaturanOff(empBranchKey, empBranchName);
+
+        const shiftMonth = (delta: number) => {
+          const dt = new Date(yr, mo - 1 + delta, 1);
+          setCalendarMonthStr(`${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`);
+        };
+
+        return (
+          <div
+            className="fixed inset-0 z-[75] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setCalendarOffEmp(null)}
+          >
+            <div
+              className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-5 shadow-2xl space-y-4 border border-slate-200 dark:border-slate-800"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+                <div>
+                  <h3 className="font-black text-slate-800 dark:text-slate-100 text-sm">
+                    Atur Tanggal OFF — {calendarOffEmp.nama}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {calendarOffEmp.jabatan} &bull; {empBranchName}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCalendarOffEmp(null)}
+                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {calendarError && (
+                <div className="p-2.5 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs rounded-xl font-semibold">
+                  {calendarError}
+                </div>
+              )}
+
+              <form onSubmit={handleSaveCalendarOff} className="space-y-3.5 text-xs">
+                {/* Month Navigator */}
+                <div className="flex items-center justify-between bg-slate-50 dark:bg-slate-800 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700">
+                  <button
+                    type="button"
+                    onClick={() => shiftMonth(-1)}
+                    className="p-1 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <span className="font-black text-slate-800 dark:text-slate-100 capitalize">
+                    {monthLabel}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => shiftMonth(1)}
+                    className="p-1 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Calendar Grid */}
+                <div className="space-y-1">
+                  <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-slate-400 pb-1">
+                    <span>Sen</span>
+                    <span>Sel</span>
+                    <span>Rab</span>
+                    <span>Kam</span>
+                    <span>Jum</span>
+                    <span>Sab</span>
+                    <span>Min</span>
+                  </div>
+
+                  <div className="grid grid-cols-7 gap-1">
+                    {Array.from({ length: startOffset }).map((_, i) => (
+                      <div key={`empty-${i}`} className="h-9" />
+                    ))}
+
+                    {Array.from({ length: daysInMonth }).map((_, idx) => {
+                      const dayNum = idx + 1;
+                      const dateStr = `${yr}-${String(mo).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+                      const isSelected = calendarSelectedDates.includes(dateStr);
+                      const dayKey = getHariFromDate(dateStr);
+                      const maxQuota = branchSetting[dayKey] ?? 0;
+
+                      const otherOffCount = absensiList.filter((a) => {
+                        const aBranch = getBranchName(a.cabang_id || a.cabang, dataCabangList) || a.cabang;
+                        return (
+                          (aBranch === empBranchName || a.cabang_id === empBranchKey || a.cabang === calendarOffEmp.cabang) &&
+                          a.tanggal === dateStr &&
+                          a.status === 'Off' &&
+                          a.karyawanId !== calendarOffEmp.id &&
+                          a.karyawan_id !== calendarOffEmp.id
+                        );
+                      }).length;
+
+                      const isQuotaZero = maxQuota === 0 && !isSelected;
+                      const isQuotaFull = !isQuotaZero && otherOffCount >= maxQuota && !isSelected;
+                      const isDisabled = isQuotaZero || isQuotaFull;
+                      const isTodayCell = dateStr === today;
+
+                      return (
+                        <button
+                          key={dateStr}
+                          type="button"
+                          disabled={isDisabled}
+                          onClick={() => handleToggleCalendarDate(dateStr)}
+                          title={
+                            isQuotaZero
+                              ? 'Kuota OFF = 0'
+                              : isQuotaFull
+                              ? `Kuota penuh (${otherOffCount}/${maxQuota})`
+                              : isSelected
+                              ? 'Klik untuk batalkan OFF'
+                              : `Klik untuk set OFF (${otherOffCount}/${maxQuota} terpakai)`
+                          }
+                          className={`h-9 rounded-xl text-xs font-bold tabular-nums flex flex-col items-center justify-center transition border ${
+                            isSelected
+                              ? 'bg-red-600 text-white border-red-600 shadow-xs cursor-pointer'
+                              : isQuotaZero
+                              ? 'bg-slate-50 dark:bg-slate-800/40 text-slate-300 dark:text-slate-600 border-transparent cursor-not-allowed'
+                              : isQuotaFull
+                              ? 'bg-amber-50 dark:bg-amber-950/30 text-amber-500 border-amber-200 dark:border-amber-900 cursor-not-allowed'
+                              : isTodayCell
+                              ? 'bg-orange-50 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300 border-orange-300 dark:border-orange-700 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer'
+                              : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer'
+                          }`}
+                        >
+                          <span>{dayNum}</span>
+                          {isSelected && <span className="text-[8px] leading-none font-black">OFF</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Legend */}
+                <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400 pt-1">
+                  <div className="flex items-center gap-3">
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2.5 h-2.5 rounded bg-red-600 inline-block" /> Dipilih OFF
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2.5 h-2.5 rounded bg-amber-200 dark:bg-amber-800 inline-block" /> Penuh
+                    </span>
+                  </div>
+                  <span className="font-bold text-slate-700 dark:text-slate-300 tabular-nums">
+                    {calendarSelectedDates.length} hari OFF
+                  </span>
+                </div>
+
+                {/* Optional Note */}
+                <input
+                  type="text"
+                  placeholder="Catatan jadwal OFF (opsional)..."
+                  value={calendarNote}
+                  onChange={(e) => setCalendarNote(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-800 dark:text-slate-100"
+                />
+
+                <div className="flex gap-2 justify-end pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setCalendarOffEmp(null)}
+                    className="px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-xl cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-black rounded-xl shadow-xs cursor-pointer transition flex items-center gap-1.5"
+                  >
+                    <Check className="w-4 h-4 stroke-[3]" />
+                    <span>Simpan Jadwal OFF</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* IN-APP NOTICE DIALOG (Pengganti alert()) */}
       {absensiNotice && (

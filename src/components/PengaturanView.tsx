@@ -54,6 +54,7 @@ interface PengaturanViewProps {
   absensiList: Absensi[];
   appSettings: AppSettings;
   onSaveAppSettings: (settings: AppSettings) => Promise<void> | void;
+  onUpdateCabang?: (cabang: DataCabang) => void;
   onManualResetSuccess?: () => void;
   onOpenResetModal?: () => void;
 }
@@ -66,6 +67,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
   transaksiList,
   appSettings,
   onSaveAppSettings,
+  onUpdateCabang,
   onManualResetSuccess,
   onOpenResetModal,
 }) => {
@@ -854,6 +856,60 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
             )}
           </button>
         </div>
+
+        {/* Toggle Aktif/Nonaktif Delivery Order Per Cabang */}
+        {onUpdateCabang && (
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+              <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                Aktivasi Layanan Delivery Order Per Cabang
+              </div>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                Aktifkan atau nonaktifkan tombol Delivery Order pada POS kasir masing-masing cabang.
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {dataCabangList
+                .filter((b) => !b.isPusat && (b.nama || '').trim().toUpperCase() !== 'DC PUSAT')
+                .map((branch) => {
+                  const isEnabled = branch.deliveryEnabled !== false;
+                  return (
+                    <div
+                      key={branch.id}
+                      className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-black text-slate-800 dark:text-slate-100 truncate">
+                          {branch.nama}
+                        </div>
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                          {isEnabled ? 'Delivery Order Aktif' : 'Delivery Order Nonaktif'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateCabang({ ...branch, deliveryEnabled: !isEnabled });
+                          showSuccessToast(
+                            `Delivery Order ${branch.nama}`,
+                            `Layanan Delivery Order di ${branch.nama} berhasil ${!isEnabled ? 'diaktifkan' : 'dinonaktifkan'}.`
+                          );
+                        }}
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold transition cursor-pointer shrink-0 ${
+                          isEnabled
+                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
+                            : 'bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        {isEnabled ? 'Aktif' : 'Nonaktif'}
+                      </button>
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+        )}
       </form>
 
 

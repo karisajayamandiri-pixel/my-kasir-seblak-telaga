@@ -28,6 +28,7 @@ export const INITIAL_DATA_CABANG: DataCabang[] = [
     bankOrEwallet: 'BCA',
     noRekening: '8830-123-999',
     atasNama: 'PT Telaga Warna Indonesia',
+    deliveryEnabled: false,
   },
   {
     id: 'cbg-1',
@@ -41,6 +42,7 @@ export const INITIAL_DATA_CABANG: DataCabang[] = [
     bankOrEwallet: 'BCA',
     noRekening: '1780-554-121',
     atasNama: 'Telaga Warna Padaherang 01',
+    deliveryEnabled: true,
   },
   {
     id: 'cbg-2',
@@ -52,8 +54,9 @@ export const INITIAL_DATA_CABANG: DataCabang[] = [
     noHp: '0878-9012-3456',
     status: 'Aktif',
     bankOrEwallet: 'Mandiri',
-    noRekening: '137-00-9876543-2',
+    noRekening: '137-009876543-2',
     atasNama: 'Telaga Warna Banjarsari 02',
+    deliveryEnabled: true,
   },
   {
     id: 'cbg-3',
@@ -67,6 +70,7 @@ export const INITIAL_DATA_CABANG: DataCabang[] = [
     bankOrEwallet: 'GoPay / QRIS',
     noRekening: '0821-9876-5432',
     atasNama: 'Telaga Warna Ciawtali 03',
+    deliveryEnabled: true,
   },
 ];
 

@@ -11,6 +11,7 @@ import {
   AlertTriangle,
   CreditCard,
   Wallet,
+  Truck,
 } from 'lucide-react';
 import { DataCabang, AppSettings } from '../types';
 import { DEFAULT_BUSINESS_NAME } from '../utils/theme';
@@ -44,6 +45,7 @@ export const DataCabangView: React.FC<DataCabangViewProps> = ({
   const [bankOrEwallet, setBankOrEwallet] = useState('');
   const [noRekening, setNoRekening] = useState('');
   const [atasNama, setAtasNama] = useState('');
+  const [deliveryEnabled, setDeliveryEnabled] = useState<boolean>(true);
   const [showPickerStatus, setShowPickerStatus] = useState<boolean>(false);
   const [pendingDeleteCabang, setPendingDeleteCabang] = useState<DataCabang | null>(null);
 
@@ -56,6 +58,7 @@ export const DataCabangView: React.FC<DataCabangViewProps> = ({
     setBankOrEwallet('BCA');
     setNoRekening('');
     setAtasNama('');
+    setDeliveryEnabled(true);
     setShowModal(true);
   };
 
@@ -68,6 +71,7 @@ export const DataCabangView: React.FC<DataCabangViewProps> = ({
     setBankOrEwallet(cbg.bankOrEwallet || 'BCA');
     setNoRekening(cbg.noRekening || '');
     setAtasNama(cbg.atasNama || '');
+    setDeliveryEnabled(cbg.deliveryEnabled !== false);
     setShowModal(true);
   };
 
@@ -89,6 +93,7 @@ export const DataCabangView: React.FC<DataCabangViewProps> = ({
         bankOrEwallet: bankOrEwallet.trim(),
         noRekening: noRekening.trim(),
         atasNama: atasNama.trim(),
+        deliveryEnabled,
       });
     } else {
       const branchId = 'cbg-' + Date.now();
@@ -103,6 +108,7 @@ export const DataCabangView: React.FC<DataCabangViewProps> = ({
         bankOrEwallet: bankOrEwallet.trim(),
         noRekening: noRekening.trim(),
         atasNama: atasNama.trim(),
+        deliveryEnabled,
       };
       onAddCabang(newCabang);
     }
@@ -113,6 +119,14 @@ export const DataCabangView: React.FC<DataCabangViewProps> = ({
     onUpdateCabang({
       ...cbg,
       status: cbg.status === 'Aktif' ? 'Nonaktif' : 'Aktif',
+    });
+  };
+
+  const toggleDelivery = (cbg: DataCabang) => {
+    const currentlyEnabled = cbg.deliveryEnabled !== false;
+    onUpdateCabang({
+      ...cbg,
+      deliveryEnabled: !currentlyEnabled,
     });
   };
 
@@ -252,6 +266,36 @@ export const DataCabangView: React.FC<DataCabangViewProps> = ({
                     </div>
                   )}
                 </div>
+
+                {/* Delivery Order Activation Toggle */}
+                {!cbg.isPusat && (
+                  <div className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 mt-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Truck
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          cbg.deliveryEnabled !== false
+                            ? 'text-blue-600 dark:text-blue-400'
+                            : 'text-slate-400'
+                        }`}
+                      />
+                      <span className="font-bold text-[11px] text-slate-700 dark:text-slate-200">
+                        Layanan Delivery Order
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => toggleDelivery(cbg)}
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold transition cursor-pointer flex items-center gap-1.5 shrink-0 ${
+                        cbg.deliveryEnabled !== false
+                          ? 'bg-blue-600 text-white hover:bg-blue-700 shadow-xs'
+                          : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600'
+                      }`}
+                      title="Klik untuk mengaktifkan atau menonaktifkan Delivery Order di cabang ini"
+                    >
+                      <span>{cbg.deliveryEnabled !== false ? 'Aktif' : 'Nonaktif'}</span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Action Buttons */}
@@ -418,6 +462,29 @@ export const DataCabangView: React.FC<DataCabangViewProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* Toggle Delivery Order Cabang */}
+              {!editingCabang?.isPusat && (
+                <label className="flex items-center justify-between p-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 cursor-pointer">
+                  <div className="flex items-center gap-2.5">
+                    <Truck className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                    <div>
+                      <span className="block font-bold text-slate-800 dark:text-slate-100 text-xs">
+                        Aktifkan Layanan Delivery Order
+                      </span>
+                      <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                        Jika dinonaktifkan, kasir cabang tidak dapat memilih tipe Delivery Order.
+                      </span>
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={deliveryEnabled}
+                    onChange={(e) => setDeliveryEnabled(e.target.checked)}
+                    className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
+                  />
+                </label>
+              )}
 
               <div className="flex gap-2 justify-end pt-3 border-t border-slate-100 dark:border-slate-800">
                 <button

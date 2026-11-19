@@ -53,11 +53,26 @@ export function getBranchId(branchIdOrName: string | undefined, branches: DataCa
 }
 
 /**
- * Get branch object by branchId
+ * Get branch object by branchId or branch name
  */
-export function getBranchById(branchId: string | undefined, branches: DataCabang[] = []): DataCabang | undefined {
-  if (!branchId) return undefined;
-  return branches.find((b) => b.id === branchId || b.branchId === branchId);
+export function getBranchById(branchIdOrName: string | undefined, branches: DataCabang[] = []): DataCabang | undefined {
+  if (!branchIdOrName) return undefined;
+  const trimmed = branchIdOrName.trim();
+  return branches.find(
+    (b) =>
+      b.id === trimmed ||
+      b.branchId === trimmed ||
+      (b.nama || '').toLowerCase() === trimmed.toLowerCase() ||
+      (b.name && b.name.toLowerCase() === trimmed.toLowerCase())
+  );
+}
+
+/**
+ * Checks whether Delivery Order is enabled for a branch (defaults to true if unset)
+ */
+export function isDeliveryEnabledForBranch(branch: DataCabang | undefined): boolean {
+  if (!branch) return true;
+  return branch.deliveryEnabled !== false;
 }
 
 /**

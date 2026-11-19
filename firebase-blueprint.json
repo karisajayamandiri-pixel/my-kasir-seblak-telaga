@@ -17,6 +17,7 @@
         "bankOrEwallet": { "type": "string" },
         "noRekening": { "type": "string" },
         "atasNama": { "type": "string" },
+        "deliveryEnabled": { "type": "boolean", "description": "Mengaktifkan atau menonaktifkan layanan Delivery Order pada cabang ini" },
         "updatedAt": { "type": "string" }
       },
       "required": ["id", "nama", "status"]
@@ -35,6 +36,7 @@
         "bankOrEwallet": { "type": "string" },
         "noRekening": { "type": "string" },
         "atasNama": { "type": "string" },
+        "deliveryEnabled": { "type": "boolean", "description": "Mengaktifkan atau menonaktifkan layanan Delivery Order pada cabang ini" },
         "updatedAt": { "type": "string" }
       },
       "required": ["id", "nama", "status"]
@@ -310,6 +312,8 @@
         "logoUrl": { "type": "string" },
         "temaWarna": { "type": "string", "enum": ["sunset", "ocean", "emerald", "royal", "amber", "slate"] },
         "modeTampilan": { "type": "string", "enum": ["light", "dark"] },
+        "tarifDelivery1Km": { "type": "number" },
+        "tarifDeliveryPer500m": { "type": "number" },
         "updatedAt": { "type": "string" },
         "updatedBy": { "type": "string" }
       },
