@@ -1964,6 +1964,7 @@ export default function App() {
 
         {activeTab === 'laporan' && (
           <LaporanView
+            currentUser={currentUser}
             transaksiList={transaksiList}
             laporanHarianList={laporanHarianList}
             bahanBakuList={bahanBakuList}

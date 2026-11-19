@@ -28,11 +28,12 @@ import {
   AppSettings,
 } from '../types';
 import { formatRupiah, getTodayStr } from '../utils/storage';
-import { getBranchName, getStoreBranchNames } from '../utils/branchHelper';
+import { getBranchName, getStoreBranchNames, isPusatBranch } from '../utils/branchHelper';
 import { DEFAULT_BUSINESS_NAME } from '../utils/theme';
 import { BottomSheetPicker, BottomSheetPickerTrigger } from './BottomSheetPicker';
 
 interface LaporanViewProps {
+  currentUser?: Karyawan | null;
   transaksiList: Transaksi[];
   laporanHarianList: LaporanHarian[];
   bahanBakuList: BahanBaku[];
@@ -47,6 +48,7 @@ interface LaporanViewProps {
 }
 
 export const LaporanView: React.FC<LaporanViewProps> = ({
+  currentUser,
   transaksiList,
   laporanHarianList,
   bahanBakuList,
@@ -65,16 +67,33 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
 
   const storeBranchList = getStoreBranchNames(dataCabangList);
 
+  const jabatanNorm = (currentUser?.jabatan || '').trim().toLowerCase();
+  const isOwner = jabatanNorm === 'owner';
+  const isAdminDc = jabatanNorm === 'admin dc pusat' || jabatanNorm === 'admin';
+  const userBranchName = currentUser
+    ? getBranchName(currentUser.cabang_id || currentUser.cabang, dataCabangList) || currentUser.cabang
+    : '';
+  const isDcPusatOrOwner =
+    !currentUser ||
+    isOwner ||
+    isAdminDc ||
+    isPusatBranch(currentUser.cabang, dataCabangList) ||
+    userBranchName.trim().toUpperCase() === 'DC PUSAT';
+
   // Sub-tabs: 'harian' | 'bulanan' | 'grafik' | 'stokMenipis' | 'auditLog' | 'auditBulanan' | 'divoid'
   const [activeSubTab, setActiveSubTab] = useState<'harian' | 'bulanan' | 'grafik' | 'stokMenipis' | 'auditLog' | 'auditBulanan' | 'divoid'>('harian');
 
-  // Filters
-  const [filterCabang, setFilterCabang] = useState<string>('Semua');
+  // Filters (Cabang otomatis terkunci ke cabang login untuk akun non-DC/non-Owner)
+  const [filterCabang, setFilterCabang] = useState<string>(
+    isDcPusatOrOwner ? 'Semua' : userBranchName
+  );
   const [filterTanggal, setFilterTanggal] = useState<string>(today);
   const [filterBulan, setFilterBulan] = useState<string>(currentMonth);
   const [auditSearchTerm, setAuditSearchTerm] = useState<string>('');
   const [auditFilterAksi, setAuditFilterAksi] = useState<string>('Semua');
-  const [auditBulananCabang, setAuditBulananCabang] = useState<string>(storeBranchList[0] || '');
+  const [auditBulananCabang, setAuditBulananCabang] = useState<string>(
+    isDcPusatOrOwner ? (storeBranchList[0] || '') : userBranchName
+  );
   const [auditBulananBulan, setAuditBulananBulan] = useState<string>(currentMonth);
 
   // BottomSheetPicker states
@@ -82,14 +101,25 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
   const [showPickerAuditCabang, setShowPickerAuditCabang] = useState(false);
   const [showPickerAuditAksi, setShowPickerAuditAksi] = useState(false);
 
+  const effectiveCabang = isDcPusatOrOwner ? filterCabang : userBranchName;
+  const effectiveAuditCabang = isDcPusatOrOwner ? auditBulananCabang : userBranchName;
+
   const matchesSelectedBranch = (rawBranch?: string) => {
-    if (filterCabang === 'Semua') return true;
-    return getBranchName(rawBranch, dataCabangList) === getBranchName(filterCabang, dataCabangList);
+    if (isDcPusatOrOwner && effectiveCabang === 'Semua') return true;
+    const target = isDcPusatOrOwner ? effectiveCabang : userBranchName;
+    if (!target) return false;
+    return (
+      getBranchName(rawBranch, dataCabangList).trim().toUpperCase() ===
+      getBranchName(target, dataCabangList).trim().toUpperCase()
+    );
   };
 
   const matchesAuditBranch = (rawBranch?: string) => {
-    if (!auditBulananCabang) return false;
-    return getBranchName(rawBranch, dataCabangList) === getBranchName(auditBulananCabang, dataCabangList);
+    if (!effectiveAuditCabang) return false;
+    return (
+      getBranchName(rawBranch, dataCabangList).trim().toUpperCase() ===
+      getBranchName(effectiveAuditCabang, dataCabangList).trim().toUpperCase()
+    );
   };
 
   // Filtered DIVOID Transactions (Requirement 6: Tampilkan menu lama & menu pengganti untuk audit owner/admin)
@@ -103,10 +133,15 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
   });
 
   useEffect(() => {
-    if (!auditBulananCabang && storeBranchList.length > 0) {
+    if (!isDcPusatOrOwner && userBranchName) {
+      setFilterCabang(userBranchName);
+      setAuditBulananCabang(userBranchName);
+      return;
+    }
+    if (isDcPusatOrOwner && !auditBulananCabang && storeBranchList.length > 0) {
       setAuditBulananCabang(storeBranchList[0]);
     }
-  }, [storeBranchList, auditBulananCabang]);
+  }, [isDcPusatOrOwner, userBranchName, storeBranchList, auditBulananCabang]);
 
   // 1. LAPORAN HARIAN CALCULATION
   const filteredDailyTrx = transaksiList.filter((t) => {
@@ -169,7 +204,7 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
   const maxTopQty = Math.max(...topSellingMenu.map((m) => m.qty), 1);
   const maxDayOmzet = Math.max(...monthlyDates.map((d) => monthlyGrouped[d].omzet), 1);
 
-  // 4. LAPORAN STOK MENIPIS (DC + CABANG)
+  // 4. LAPORAN STOK MENIPIS (DC + CABANG untuk pusat/owner, khusus cabang sendiri untuk cabang)
   const lowStockList: {
     lokasi: string;
     bahan: BahanBaku;
@@ -177,22 +212,36 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
     stokMin: number;
   }[] = [];
 
-  // Check DC
-  bahanBakuList.forEach((b) => {
-    const stokDc = Number(b.stokDC) || 0;
-    const stokMin = Number(b.stokMinimum) || 0;
-    if (stokDc <= stokMin) {
-      lowStockList.push({
-        lokasi: 'DC PUSAT',
-        bahan: b,
-        stokSaatIni: stokDc,
-        stokMin,
-      });
-    }
-  });
+  // Check DC (only for DC Pusat / Owner when viewing Semua)
+  if (isDcPusatOrOwner && effectiveCabang === 'Semua') {
+    bahanBakuList.forEach((b) => {
+      const stokDc = Number(b.stokDC) || 0;
+      const stokMin = Number(b.stokMinimum) || 0;
+      if (stokDc <= stokMin) {
+        lowStockList.push({
+          lokasi: 'DC PUSAT',
+          bahan: b,
+          stokSaatIni: stokDc,
+          stokMin,
+        });
+      }
+    });
+  }
 
   // Check Cabang (resolve both branch name and branch ID keys in stokCabang)
-  storeBranchList.forEach((cab) => {
+  const targetLowStockBranches = isDcPusatOrOwner
+    ? effectiveCabang === 'Semua'
+      ? storeBranchList
+      : storeBranchList.filter(
+          (cab) =>
+            getBranchName(cab, dataCabangList).trim().toUpperCase() ===
+            getBranchName(effectiveCabang, dataCabangList).trim().toUpperCase()
+        )
+    : userBranchName
+    ? [userBranchName]
+    : [];
+
+  targetLowStockBranches.forEach((cab) => {
     const branchObj = dataCabangList.find(
       (d) => d.nama === cab || d.id === cab || d.branchId === cab
     );
@@ -216,7 +265,11 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
   });
 
   // 5. AUDIT LOG CALCULATION (Permanent, immutable audit trail)
-  const filteredAuditLogs = auditLogList.filter((log) => {
+  const scopedAuditLogs = isDcPusatOrOwner
+    ? auditLogList
+    : auditLogList.filter((log) => matchesSelectedBranch(log.cabang));
+
+  const filteredAuditLogs = scopedAuditLogs.filter((log) => {
     const matchCabang = matchesSelectedBranch(log.cabang);
     const matchAksi = auditFilterAksi === 'Semua' || log.aksi === auditFilterAksi;
     const searchLower = auditSearchTerm.toLowerCase();
@@ -272,14 +325,21 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <BarChart2 className="w-5 h-5 text-orange-600 dark:text-orange-400" />
             <h2 className="text-xl font-black text-slate-800 dark:text-slate-100">
-              Laporan Penjualan, Keuangan & Print
+              Laporan Penjualan, Keuangan &amp; Print
             </h2>
+            {!isDcPusatOrOwner && userBranchName && (
+              <span className="px-2.5 py-0.5 rounded-lg bg-orange-100 dark:bg-orange-950/60 text-orange-800 dark:text-orange-300 border border-orange-200 dark:border-orange-800 text-xs font-extrabold">
+                Cabang {userBranchName}
+              </span>
+            )}
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Rekap omzet harian per cabang, laporan bulanan, grafik visual menu terlaris, audit bulanan per cabang, dan cetak dokumen format A4.
+            {isDcPusatOrOwner
+              ? 'Rekap omzet harian per cabang, laporan bulanan, grafik visual menu terlaris, audit bulanan per cabang, dan cetak dokumen format A4.'
+              : `Rekap omzet harian cabang ${userBranchName}, laporan bulanan, grafik visual menu terlaris, audit bulanan, dan cetak dokumen format A4.`}
           </p>
         </div>
 
@@ -290,7 +350,7 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
               onClick={() =>
                 onOpenPrintModal('harian', {
                   tanggal: filterTanggal,
-                  cabang: filterCabang,
+                  cabang: effectiveCabang,
                   trxList: filteredDailyTrx,
                   omzet: dailyOmzet,
                   modal: dailyModal,
@@ -309,7 +369,7 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
               onClick={() =>
                 onOpenPrintModal('bulanan', {
                   bulan: filterBulan,
-                  cabang: filterCabang,
+                  cabang: effectiveCabang,
                   grouped: monthlyGrouped,
                   dates: monthlyDates,
                   totalOmzet: totalMonthlyOmzet,
@@ -328,7 +388,7 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
             <button
               onClick={() =>
                 onOpenPrintModal('auditBulanan', {
-                  cabang: auditBulananCabang,
+                  cabang: effectiveAuditCabang,
                   bulan: auditBulananBulan,
                   omzet: auditMonthlyOmzet,
                   pengeluaranAcc: auditMonthlyExpensesAcc,
@@ -420,7 +480,7 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
           }`}
         >
           <Lock className="w-4 h-4 text-amber-400" />
-          <span>Audit Log Permanen ({auditLogList.length})</span>
+          <span>Audit Log Permanen ({scopedAuditLogs.length})</span>
         </button>
 
         <button
@@ -437,146 +497,150 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
       </div>
 
       {/* FILTER BAR */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex flex-wrap items-center gap-3 flex-1">
-          {activeSubTab !== 'auditBulanan' && (
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-slate-600 dark:text-slate-300">Filter Cabang:</span>
-              <div className="w-auto">
-                <BottomSheetPickerTrigger
-                  valueTitle={filterCabang === 'Semua' ? 'Semua Cabang' : filterCabang}
-                  onClick={() => setShowPickerFilterCabang(true)}
-                  size="sm"
-                  className="min-w-[140px]"
-                />
-                <BottomSheetPicker
-                  isOpen={showPickerFilterCabang}
-                  onClose={() => setShowPickerFilterCabang(false)}
-                  title="Pilih Cabang Laporan"
-                  selectedId={filterCabang}
-                  onSelect={(opt) => setFilterCabang(String(opt.id))}
-                  options={[
-                    { id: 'Semua', title: 'Semua Cabang', subtitle: 'Laporan gabungan seluruh cabang', badge: 'Semua' },
-                    ...storeBranchList.map((cName) => ({
-                      id: cName,
-                      title: cName,
-                      subtitle: 'Cabang Toko Resmi',
-                    })),
-                  ]}
-                />
-              </div>
-            </div>
-          )}
-
-          {activeSubTab === 'auditBulanan' && (
-            <>
+      {(isDcPusatOrOwner || (activeSubTab !== 'stokMenipis' && activeSubTab !== 'divoid')) && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-3 flex-1">
+            {isDcPusatOrOwner && activeSubTab !== 'auditBulanan' && (
               <div className="flex items-center gap-2">
-                <span className="font-bold text-slate-700 dark:text-slate-200">Pilih Cabang Audit:</span>
+                <span className="font-bold text-slate-600 dark:text-slate-300">Filter Cabang:</span>
                 <div className="w-auto">
                   <BottomSheetPickerTrigger
-                    valueTitle={auditBulananCabang}
-                    placeholder="Pilih cabang audit..."
-                    onClick={() => setShowPickerAuditCabang(true)}
+                    valueTitle={filterCabang === 'Semua' ? 'Semua Cabang' : filterCabang}
+                    onClick={() => setShowPickerFilterCabang(true)}
                     size="sm"
                     className="min-w-[140px]"
                   />
                   <BottomSheetPicker
-                    isOpen={showPickerAuditCabang}
-                    onClose={() => setShowPickerAuditCabang(false)}
-                    title="Pilih Cabang Audit Bulanan"
-                    selectedId={auditBulananCabang}
-                    onSelect={(opt) => setAuditBulananCabang(String(opt.id))}
-                    options={storeBranchList.map((cName) => ({
-                      id: cName,
-                      title: cName,
-                      subtitle: 'Cabang Toko Operasional',
-                    }))}
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-slate-700 dark:text-slate-200">Pilih Periode Bulan:</span>
-                <input
-                  type="month"
-                  value={auditBulananBulan}
-                  onChange={(e) => setAuditBulananBulan(e.target.value)}
-                  className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-lg font-semibold"
-                />
-              </div>
-            </>
-          )}
-
-          {activeSubTab === 'harian' && (
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-slate-600 dark:text-slate-300">Pilih Tanggal:</span>
-              <input
-                type="date"
-                value={filterTanggal}
-                onChange={(e) => setFilterTanggal(e.target.value)}
-                className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-lg font-semibold"
-              />
-            </div>
-          )}
-
-          {(activeSubTab === 'bulanan' || activeSubTab === 'grafik') && (
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-slate-600 dark:text-slate-300">Pilih Bulan:</span>
-              <input
-                type="month"
-                value={filterBulan}
-                onChange={(e) => setFilterBulan(e.target.value)}
-                className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-lg font-semibold"
-              />
-            </div>
-          )}
-
-          {activeSubTab === 'auditLog' && (
-            <>
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-slate-600 dark:text-slate-300">Filter Aksi:</span>
-                <div className="w-auto">
-                  <BottomSheetPickerTrigger
-                    valueTitle={auditFilterAksi === 'Semua' ? 'Semua Aksi' : auditFilterAksi}
-                    onClick={() => setShowPickerAuditAksi(true)}
-                    size="sm"
-                    className="min-w-[140px]"
-                  />
-                  <BottomSheetPicker
-                    isOpen={showPickerAuditAksi}
-                    onClose={() => setShowPickerAuditAksi(false)}
-                    title="Pilih Filter Aksi Log Audit"
-                    selectedId={auditFilterAksi}
-                    onSelect={(opt) => setAuditFilterAksi(String(opt.id))}
+                    isOpen={showPickerFilterCabang}
+                    onClose={() => setShowPickerFilterCabang(false)}
+                    title="Pilih Cabang Laporan"
+                    selectedId={filterCabang}
+                    onSelect={(opt) => setFilterCabang(String(opt.id))}
                     options={[
-                      { id: 'Semua', title: 'Semua Aksi', subtitle: 'Tampilkan seluruh log aktivitas' },
-                      { id: 'Tutup Toko', title: 'Tutup Toko', subtitle: 'Rekap shift & closing kasir toko' },
-                      { id: 'Buka Toko', title: 'Buka Toko', subtitle: 'Opening modal kasir pagi' },
-                      { id: 'Pengeluaran Kas Laci', title: 'Pengeluaran Kas Laci', subtitle: 'Operasional uang keluar' },
-                      { id: 'Transaksi Kasir', title: 'Transaksi Kasir', subtitle: 'Pesanan bayar sukses' },
-                      { id: 'Retur Transaksi', title: 'Retur Transaksi', subtitle: 'Pembatalan & void nota' },
-                      { id: 'Lapor Toko Libur', title: 'Lapor Toko Libur', subtitle: 'Hari libur toko/nasional' },
+                      { id: 'Semua', title: 'Semua Cabang', subtitle: 'Laporan gabungan seluruh cabang', badge: 'Semua' },
+                      ...storeBranchList.map((cName) => ({
+                        id: cName,
+                        title: cName,
+                        subtitle: 'Cabang Toko Resmi',
+                      })),
                     ]}
                   />
                 </div>
               </div>
+            )}
 
-              <div className="flex items-center gap-2 flex-1 min-w-[200px]">
-                <div className="relative w-full max-w-xs">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+            {activeSubTab === 'auditBulanan' && (
+              <>
+                {isDcPusatOrOwner && (
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-slate-700 dark:text-slate-200">Pilih Cabang Audit:</span>
+                    <div className="w-auto">
+                      <BottomSheetPickerTrigger
+                        valueTitle={auditBulananCabang}
+                        placeholder="Pilih cabang audit..."
+                        onClick={() => setShowPickerAuditCabang(true)}
+                        size="sm"
+                        className="min-w-[140px]"
+                      />
+                      <BottomSheetPicker
+                        isOpen={showPickerAuditCabang}
+                        onClose={() => setShowPickerAuditCabang(false)}
+                        title="Pilih Cabang Audit Bulanan"
+                        selectedId={auditBulananCabang}
+                        onSelect={(opt) => setAuditBulananCabang(String(opt.id))}
+                        options={storeBranchList.map((cName) => ({
+                          id: cName,
+                          title: cName,
+                          subtitle: 'Cabang Toko Operasional',
+                        }))}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-slate-700 dark:text-slate-200">Pilih Periode Bulan:</span>
                   <input
-                    type="text"
-                    placeholder="Cari Siapa / Aksi / Catatan..."
-                    value={auditSearchTerm}
-                    onChange={(e) => setAuditSearchTerm(e.target.value)}
-                    className="w-full pl-8 pr-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 placeholder-slate-400 rounded-lg font-medium text-xs focus:outline-none focus:ring-1 focus:ring-slate-800 dark:focus:ring-slate-500"
+                    type="month"
+                    value={auditBulananBulan}
+                    onChange={(e) => setAuditBulananBulan(e.target.value)}
+                    className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-lg font-semibold"
                   />
                 </div>
+              </>
+            )}
+
+            {activeSubTab === 'harian' && (
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-slate-600 dark:text-slate-300">Pilih Tanggal:</span>
+                <input
+                  type="date"
+                  value={filterTanggal}
+                  onChange={(e) => setFilterTanggal(e.target.value)}
+                  className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-lg font-semibold"
+                />
               </div>
-            </>
-          )}
+            )}
+
+            {(activeSubTab === 'bulanan' || activeSubTab === 'grafik') && (
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-slate-600 dark:text-slate-300">Pilih Bulan:</span>
+                <input
+                  type="month"
+                  value={filterBulan}
+                  onChange={(e) => setFilterBulan(e.target.value)}
+                  className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-lg font-semibold"
+                />
+              </div>
+            )}
+
+            {activeSubTab === 'auditLog' && (
+              <>
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-slate-600 dark:text-slate-300">Filter Aksi:</span>
+                  <div className="w-auto">
+                    <BottomSheetPickerTrigger
+                      valueTitle={auditFilterAksi === 'Semua' ? 'Semua Aksi' : auditFilterAksi}
+                      onClick={() => setShowPickerAuditAksi(true)}
+                      size="sm"
+                      className="min-w-[140px]"
+                    />
+                    <BottomSheetPicker
+                      isOpen={showPickerAuditAksi}
+                      onClose={() => setShowPickerAuditAksi(false)}
+                      title="Pilih Filter Aksi Log Audit"
+                      selectedId={auditFilterAksi}
+                      onSelect={(opt) => setAuditFilterAksi(String(opt.id))}
+                      options={[
+                        { id: 'Semua', title: 'Semua Aksi', subtitle: 'Tampilkan seluruh log aktivitas' },
+                        { id: 'Tutup Toko', title: 'Tutup Toko', subtitle: 'Rekap shift & closing kasir toko' },
+                        { id: 'Buka Toko', title: 'Buka Toko', subtitle: 'Opening modal kasir pagi' },
+                        { id: 'Pengeluaran Kas Laci', title: 'Pengeluaran Kas Laci', subtitle: 'Operasional uang keluar' },
+                        { id: 'Transaksi Kasir', title: 'Transaksi Kasir', subtitle: 'Pesanan bayar sukses' },
+                        { id: 'Retur Transaksi', title: 'Retur Transaksi', subtitle: 'Pembatalan & void nota' },
+                        { id: 'Lapor Toko Libur', title: 'Lapor Toko Libur', subtitle: 'Hari libur toko/nasional' },
+                      ]}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+                  <div className="relative w-full max-w-xs">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                    <input
+                      type="text"
+                      placeholder="Cari Siapa / Aksi / Catatan..."
+                      value={auditSearchTerm}
+                      onChange={(e) => setAuditSearchTerm(e.target.value)}
+                      className="w-full pl-8 pr-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 placeholder-slate-400 rounded-lg font-medium text-xs focus:outline-none focus:ring-1 focus:ring-slate-800 dark:focus:ring-slate-500"
+                    />
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* 1. VIEW LAPORAN HARIAN */}
       {activeSubTab === 'harian' && (
@@ -1046,7 +1110,9 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
             <div>
               <h3 className="font-bold text-slate-800 dark:text-slate-100 text-sm flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400" />
-                Peringatan Bahan Baku Menipis (DC & Seluruh Cabang)
+                {isDcPusatOrOwner
+                  ? 'Peringatan Bahan Baku Menipis (DC & Seluruh Cabang)'
+                  : `Peringatan Bahan Baku Menipis (${userBranchName})`}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Daftar bahan baku dengan sisa stok di bawah batas aman minimum operasional.
@@ -1056,7 +1122,9 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
 
           {lowStockList.length === 0 ? (
             <div className="py-12 text-center text-emerald-600 dark:text-emerald-400 font-bold text-xs bg-emerald-50 dark:bg-emerald-950/30 rounded-xl">
-              Semua stok di DC Pusat dan seluruh Cabang dalam kondisi aman!
+              {isDcPusatOrOwner
+                ? 'Semua stok di DC Pusat dan seluruh Cabang dalam kondisi aman!'
+                : `Semua stok di cabang ${userBranchName} dalam kondisi aman!`}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -1128,7 +1196,11 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
                   </span>
                 </h3>
                 <p className="text-xs text-slate-300 mt-1 leading-relaxed">
-                  Catatan historis ini merekam otomatis: <strong>Siapa</strong>, <strong>Jam</strong>, <strong>Aksi</strong>, dan <strong>Nominal</strong> operasional laci kasir di seluruh cabang. Tidak ada tombol hapus untuk memastikan data akurat bagi Owner.
+                  {isDcPusatOrOwner ? (
+                    <>Catatan historis ini merekam otomatis: <strong>Siapa</strong>, <strong>Jam</strong>, <strong>Aksi</strong>, dan <strong>Nominal</strong> operasional laci kasir di seluruh cabang. Tidak ada tombol hapus untuk memastikan data akurat bagi Owner.</>
+                  ) : (
+                    <>Catatan historis ini merekam otomatis: <strong>Siapa</strong>, <strong>Jam</strong>, <strong>Aksi</strong>, dan <strong>Nominal</strong> operasional laci kasir di cabang <strong>{userBranchName}</strong>.</>
+                  )}
                 </p>
               </div>
             </div>
@@ -1152,7 +1224,7 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
               <span className="text-lg font-black text-slate-800 dark:text-slate-100 mt-0.5 block tabular-nums">
                 {filteredAuditLogs.length}
               </span>
-              <span className="text-[10px] text-slate-400 dark:text-slate-500 tabular-nums">Dari total {auditLogList.length} aktivitas</span>
+              <span className="text-[10px] text-slate-400 dark:text-slate-500 tabular-nums">Dari total {scopedAuditLogs.length} aktivitas</span>
             </div>
 
             <div className="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
@@ -1170,7 +1242,7 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
                 Aktivitas Tutup Toko
               </span>
               <span className="text-lg font-black text-emerald-600 dark:text-emerald-400 mt-0.5 block tabular-nums">
-                {auditLogList.filter((l) => l.aksi === 'Tutup Toko').length} Kali
+                {scopedAuditLogs.filter((l) => l.aksi === 'Tutup Toko').length} Kali
               </span>
               <span className="text-[10px] text-slate-400 dark:text-slate-500">Closing kas laci tersimpan</span>
             </div>
@@ -1180,7 +1252,7 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
                 Pengeluaran Kas Laci
               </span>
               <span className="text-lg font-black text-red-600 dark:text-red-400 mt-0.5 block tabular-nums">
-                {auditLogList.filter((l) => l.aksi === 'Pengeluaran Kas Laci').length} Kali
+                {scopedAuditLogs.filter((l) => l.aksi === 'Pengeluaran Kas Laci').length} Kali
               </span>
               <span className="text-[10px] text-slate-400 dark:text-slate-500">Dengan nota terverifikasi</span>
             </div>
@@ -1292,7 +1364,7 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
                   Audit Bulanan Resmi
                 </span>
                 <span className="text-white/80 text-xs font-semibold">
-                  Cabang {auditBulananCabang}
+                  Cabang {effectiveAuditCabang}
                 </span>
               </div>
               <h3 className="text-xl font-black mt-1">
@@ -1306,7 +1378,7 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
             <button
               onClick={() =>
                 onOpenPrintModal('auditBulanan', {
-                  cabang: auditBulananCabang,
+                  cabang: effectiveAuditCabang,
                   bulan: auditBulananBulan,
                   omzet: auditMonthlyOmzet,
                   pengeluaranAcc: auditMonthlyExpensesAcc,
@@ -1688,9 +1760,9 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
               <RotateCcw className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
               <p className="font-bold text-sm">Tidak ada transaksi DIVOID</p>
               <p className="text-xs">
-                {filterCabang === 'Semua'
+                {isDcPusatOrOwner && effectiveCabang === 'Semua'
                   ? 'Belum ada transaksi yang di-VOID di seluruh cabang.'
-                  : `Tidak ada transaksi yang di-VOID di cabang ${filterCabang}.`}
+                  : `Tidak ada transaksi yang di-VOID di cabang ${effectiveCabang}.`}
               </p>
             </div>
           ) : (

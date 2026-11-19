@@ -631,13 +631,16 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
     };
   };
 
-  // Sync jadwalOffCabang when dataCabangList loads asynchronously
+  // Sync branch filters for non-DC/Owner accounts & jadwalOffCabang when dataCabangList loads asynchronously
   useEffect(() => {
     if (!isDcPusatOrOwner) {
       const myBranch = currentBranchName || currentUser.cabang;
-      if (myBranch && jadwalOffCabang !== myBranch) {
-        setJadwalOffCabang(myBranch);
+      if (myBranch) {
+        if (filterCabang !== myBranch) setFilterCabang(myBranch);
+        if (laporanCabangFilter !== myBranch) setLaporanCabangFilter(myBranch);
+        if (jadwalOffCabang !== myBranch) setJadwalOffCabang(myBranch);
       }
+      if (searchCabangInput) setSearchCabangInput('');
       return;
     }
     if (jadwalOffCabang === 'Semua' && dataCabangList.length > 0) {
@@ -981,12 +984,19 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
     }
   };
 
+  const effectiveFilterCabang = isDcPusatOrOwner
+    ? filterCabang
+    : (currentBranchName || currentUser.cabang);
+
   // Filtered absensi table (resolves branch ID & searchCabangInput globally)
   const filteredAbsensi = absensiList.filter((a) => {
     const aBranch = getBranchName(a.cabang_id || a.cabang, dataCabangList) || a.cabang || '';
     const matchCabang =
-      filterCabang === 'Semua' || aBranch === filterCabang || a.cabang === filterCabang;
+      (isDcPusatOrOwner && effectiveFilterCabang === 'Semua') ||
+      aBranch.trim().toUpperCase() === effectiveFilterCabang.trim().toUpperCase() ||
+      (a.cabang || '').trim().toUpperCase() === effectiveFilterCabang.trim().toUpperCase();
     const matchSearchCabang =
+      !isDcPusatOrOwner ||
       !searchCabangInput.trim() ||
       aBranch.toLowerCase().includes(searchCabangInput.toLowerCase().trim()) ||
       (a.cabang || '').toLowerCase().includes(searchCabangInput.toLowerCase().trim());
@@ -1001,7 +1011,9 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
     const aBranch = getBranchName(a.cabang_id || a.cabang, dataCabangList) || a.cabang || '';
     return (
       (!filterTanggal || a.tanggal === filterTanggal) &&
-      (filterCabang === 'Semua' || aBranch === filterCabang || a.cabang === filterCabang)
+      ((isDcPusatOrOwner && effectiveFilterCabang === 'Semua') ||
+        aBranch.trim().toUpperCase() === effectiveFilterCabang.trim().toUpperCase() ||
+        (a.cabang || '').trim().toUpperCase() === effectiveFilterCabang.trim().toUpperCase())
     );
   });
 
@@ -1029,17 +1041,19 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
-          {/* Input Pencarian Nama Cabang (Pengganti Tombol Atur Jadwal OFF) */}
-          <div className="relative min-w-[220px]">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchCabangInput}
-              onChange={(e) => setSearchCabangInput(e.target.value)}
-              placeholder="Cari nama cabang..."
-              className="w-full pl-9 pr-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-500 shadow-xs"
-            />
-          </div>
+          {/* Input Pencarian Nama Cabang (Khusus Owner & Admin DC Pusat) */}
+          {isDcPusatOrOwner && (
+            <div className="relative min-w-[220px]">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchCabangInput}
+                onChange={(e) => setSearchCabangInput(e.target.value)}
+                placeholder="Cari nama cabang..."
+                className="w-full pl-9 pr-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-500 shadow-xs"
+              />
+            </div>
+          )}
 
           <button
             type="button"
@@ -1414,32 +1428,34 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
               />
             </div>
 
-            {/* Cabang Filter via BottomSheetPicker */}
-            <div className="w-auto">
-              <BottomSheetPickerTrigger
-                valueTitle={filterCabang === 'Semua' ? 'Semua Cabang' : filterCabang}
-                onClick={() => setShowPickerTab1Cabang(true)}
-                size="sm"
-                icon={<Building2 size={14} />}
-                className="w-auto min-w-[130px]"
-              />
-              <BottomSheetPicker
-                isOpen={showPickerTab1Cabang}
-                onClose={() => setShowPickerTab1Cabang(false)}
-                title="Pilih Cabang (Tabel Rekap)"
-                selectedId={filterCabang}
-                onSelect={(opt) => setFilterCabang(String(opt.id))}
-                options={[
-                  { id: 'Semua', title: 'Semua Cabang', subtitle: 'Tampilkan seluruh cabang', badge: 'Semua' },
-                  { id: 'DC PUSAT', title: 'DC PUSAT', subtitle: 'Pusat Distribusi' },
-                  ...activeBranches.map((cName) => ({
-                    id: cName,
-                    title: cName,
-                    subtitle: 'Cabang Toko Resmi',
-                  })),
-                ]}
-              />
-            </div>
+            {/* Cabang Filter via BottomSheetPicker (Khusus Owner & Admin DC Pusat) */}
+            {isDcPusatOrOwner && (
+              <div className="w-auto">
+                <BottomSheetPickerTrigger
+                  valueTitle={filterCabang === 'Semua' ? 'Semua Cabang' : filterCabang}
+                  onClick={() => setShowPickerTab1Cabang(true)}
+                  size="sm"
+                  icon={<Building2 size={14} />}
+                  className="w-auto min-w-[130px]"
+                />
+                <BottomSheetPicker
+                  isOpen={showPickerTab1Cabang}
+                  onClose={() => setShowPickerTab1Cabang(false)}
+                  title="Pilih Cabang (Tabel Rekap)"
+                  selectedId={filterCabang}
+                  onSelect={(opt) => setFilterCabang(String(opt.id))}
+                  options={[
+                    { id: 'Semua', title: 'Semua Cabang', subtitle: 'Tampilkan seluruh cabang', badge: 'Semua' },
+                    { id: 'DC PUSAT', title: 'DC PUSAT', subtitle: 'Pusat Distribusi' },
+                    ...activeBranches.map((cName) => ({
+                      id: cName,
+                      title: cName,
+                      subtitle: 'Cabang Toko Resmi',
+                    })),
+                  ]}
+                />
+              </div>
+            )}
 
             {/* Status Filter via BottomSheetPicker */}
             <div className="w-auto">
@@ -1937,8 +1953,8 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
           </div>
         </div>
 
-        {/* Filter Row: Bulan, Cabang, Cari Nama */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100 text-xs">
+        {/* Filter Row: Bulan, (Cabang khusus DC/Owner), Cari Nama */}
+        <div className={`grid grid-cols-1 ${isDcPusatOrOwner ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-3 pt-2 border-t border-slate-100 text-xs`}>
           <div>
             <label className="block font-bold text-slate-700 mb-1">
               Pilih Bulan & Tahun:
@@ -1951,40 +1967,42 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
             />
           </div>
 
-          <div>
-            <BottomSheetPickerTrigger
-              label="Filter Cabang:"
-              valueTitle={
-                laporanCabangFilter === 'Semua'
-                  ? `Semua Cabang (${dataCabangList.length})`
-                  : laporanCabangFilter
-              }
-              onClick={() => setShowPickerTab3Cabang(true)}
-              icon={<Building2 size={16} />}
-              size="md"
-            />
-            <BottomSheetPicker
-              isOpen={showPickerTab3Cabang}
-              onClose={() => setShowPickerTab3Cabang(false)}
-              title="Pilih Cabang (Laporan Bulanan)"
-              selectedId={laporanCabangFilter}
-              onSelect={(opt) => setLaporanCabangFilter(String(opt.id))}
-              options={[
-                {
-                  id: 'Semua',
-                  title: `Semua Cabang (${dataCabangList.length})`,
-                  subtitle: 'Tampilkan laporan seluruh cabang',
-                  badge: 'Semua',
-                },
-                ...dataCabangList.map((b) => ({
-                  id: b.nama,
-                  title: b.nama,
-                  subtitle: `${b.isPusat ? 'DC Pusat' : 'Outlet'} • ${b.alamat || 'Operasional'}`,
-                  badge: b.isPusat ? 'Pusat' : 'Outlet',
-                })),
-              ]}
-            />
-          </div>
+          {isDcPusatOrOwner && (
+            <div>
+              <BottomSheetPickerTrigger
+                label="Filter Cabang:"
+                valueTitle={
+                  laporanCabangFilter === 'Semua'
+                    ? `Semua Cabang (${dataCabangList.length})`
+                    : laporanCabangFilter
+                }
+                onClick={() => setShowPickerTab3Cabang(true)}
+                icon={<Building2 size={16} />}
+                size="md"
+              />
+              <BottomSheetPicker
+                isOpen={showPickerTab3Cabang}
+                onClose={() => setShowPickerTab3Cabang(false)}
+                title="Pilih Cabang (Laporan Bulanan)"
+                selectedId={laporanCabangFilter}
+                onSelect={(opt) => setLaporanCabangFilter(String(opt.id))}
+                options={[
+                  {
+                    id: 'Semua',
+                    title: `Semua Cabang (${dataCabangList.length})`,
+                    subtitle: 'Tampilkan laporan seluruh cabang',
+                    badge: 'Semua',
+                  },
+                  ...dataCabangList.map((b) => ({
+                    id: b.nama,
+                    title: b.nama,
+                    subtitle: `${b.isPusat ? 'DC Pusat' : 'Outlet'} • ${b.alamat || 'Operasional'}`,
+                    badge: b.isPusat ? 'Pusat' : 'Outlet',
+                  })),
+                ]}
+              />
+            </div>
+          )}
 
           <div>
             <label className="block font-bold text-slate-700 mb-1">
@@ -2011,13 +2029,19 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
         const monthNum = parseInt(monthStr, 10) || new Date().getMonth() + 1;
         const daysInMonth = new Date(yearNum, monthNum, 0).getDate();
         const daysArray = Array.from({ length: daysInMonth }, (_, i) => i + 1);
+        const effectiveLaporanCabang = isDcPusatOrOwner
+          ? laporanCabangFilter
+          : (currentBranchName || currentUser.cabang);
 
         const filteredEmployees = karyawanList
           .filter((k) => {
             const empBranch = getBranchName(k.cabang_id || k.branchId || k.cabang, dataCabangList) || k.cabang || '';
             const matchCabang =
-              laporanCabangFilter === 'Semua' || empBranch === laporanCabangFilter || k.cabang === laporanCabangFilter;
+              (isDcPusatOrOwner && effectiveLaporanCabang === 'Semua') ||
+              empBranch.trim().toUpperCase() === effectiveLaporanCabang.trim().toUpperCase() ||
+              (k.cabang || '').trim().toUpperCase() === effectiveLaporanCabang.trim().toUpperCase();
             const matchSearchCabang =
+              !isDcPusatOrOwner ||
               !searchCabangInput.trim() ||
               empBranch.toLowerCase().includes(searchCabangInput.toLowerCase().trim());
             const matchSearch =
