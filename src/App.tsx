@@ -29,6 +29,7 @@ import {
   MenuCabang,
   AppSettings,
   GajiKaryawanSetting,
+  SetoranToko,
   OWNER_EMAIL,
   FullResetOptions,
   FullResetResult,
@@ -77,6 +78,7 @@ import {
   firestoreSaveMenuCabangBatch,
   firestoreSavePengaturanGajiBatch,
   firestoreSaveAppSettings,
+  firestoreSaveSetoranToko,
 } from './services/firestoreSync';
 import { testConnection } from './firebase';
 
@@ -100,6 +102,7 @@ import { DataCabangView } from './components/DataCabangView';
 import { LaporanView } from './components/LaporanView';
 import { PesananView, normalizeStatusPesanan, getStatusRank } from './components/PesananView';
 import { PengaturanView } from './components/PengaturanView';
+import { SetoranTokoView } from './components/SetoranTokoView';
 import { PrintModal, PrintDocumentType } from './components/PrintModal';
 import { ResetTotalModal } from './components/ResetTotalModal';
 import { RotateCcw, AlertTriangle, LogOut, CheckCircle, X } from 'lucide-react';
@@ -207,6 +210,11 @@ export default function App() {
   // Pengaturan Gaji Harian per Karyawan
   const [gajiSettings, setGajiSettings] = useState<Record<string, GajiKaryawanSetting>>(() =>
     loadFromStorage<Record<string, GajiKaryawanSetting>>(STORAGE_KEYS.PENGATURAN_GAJI, {})
+  );
+
+  // Setoran Toko dari Cabang via Driver ke DC Pusat
+  const [setoranTokoList, setSetoranTokoList] = useState<SetoranToko[]>(() =>
+    loadFromStorage<SetoranToko[]>(STORAGE_KEYS.SETORAN_TOKO, [])
   );
   const gajiSettingsRef = useRef(gajiSettings);
   useEffect(() => {
@@ -368,6 +376,10 @@ export default function App() {
         setAuditLogList(list);
         saveToStorage(STORAGE_KEYS.AUDIT_LOG, list);
       },
+      onSetoranToko: (list) => {
+        setSetoranTokoList(list);
+        saveToStorage(STORAGE_KEYS.SETORAN_TOKO, list);
+      },
     });
 
     return () => unsubscribe();
@@ -479,6 +491,52 @@ export default function App() {
     }
   };
 
+  // Auto-create / sync SetoranToko entry when Driver / Cabang confirms receipt
+  const createOrSyncSetoranFromSuratJalan = (sj: SuratJalan, nominalOverride?: number, tanggalTerima?: string, jamTerima?: string) => {
+    const setoranId = `setoran-${sj.id}`;
+    const resolvedCabang = getBranchName(sj.cabangTujuan, dataCabangList) || sj.cabangTujuan;
+    const matchedBranch = dataCabangList.find(
+      (b) => b.nama === resolvedCabang || b.id === sj.cabangTujuan || b.branchId === sj.cabangTujuan
+    );
+    const nominalSetoran =
+      nominalOverride !== undefined ? Number(nominalOverride) || 0 : Number(sj.setoran) || 0;
+
+    setSetoranTokoList((prev) => {
+      const existing = prev.find((s) => s.id === setoranId || s.suratJalanId === sj.id);
+      if (existing) {
+        if (existing.status === 'SUDAH SETOR') return prev;
+        const updatedExisting: SetoranToko = {
+          ...existing,
+          nominalSetoran: nominalOverride !== undefined ? nominalSetoran : existing.nominalSetoran,
+          updatedAt: new Date().toISOString(),
+        };
+        const next = prev.map((s) => (s.id === existing.id ? updatedExisting : s));
+        saveToStorage(STORAGE_KEYS.SETORAN_TOKO, next);
+        firestoreSaveSetoranToko(updatedExisting);
+        return next;
+      }
+
+      const newEntry: SetoranToko = {
+        id: setoranId,
+        suratJalanId: sj.id,
+        noSuratJalan: sj.noSuratJalan,
+        tanggal: tanggalTerima || sj.tanggalTerima || getTodayStr(),
+        jam: jamTerima || sj.jamTerima || getNowShortTime(),
+        cabang: resolvedCabang,
+        cabangId: matchedBranch?.branchId || matchedBranch?.id,
+        driverNama: sj.driver || 'Driver',
+        nominalSetoran,
+        status: 'BELUM SETOR',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      const next = [newEntry, ...prev];
+      saveToStorage(STORAGE_KEYS.SETORAN_TOKO, next);
+      firestoreSaveSetoranToko(newEntry);
+      return next;
+    });
+  };
+
   // Confirm Penerimaan Barang di Cabang
   const handleConfirmTerimaSuratJalan = (
     sjId: string,
@@ -488,11 +546,13 @@ export default function App() {
   ) => {
     const target = suratJalanList.find((s) => s.id === sjId);
     if (target) {
+      const today = getTodayStr();
+      const timeNow = getNowShortTime();
       const updated = {
         ...target,
         status: 'Selesai' as const,
-        tanggalTerima: getTodayStr(),
-        jamTerima: getNowShortTime(),
+        tanggalTerima: today,
+        jamTerima: timeNow,
         penerimaNama,
         items: verifiedItems,
         catatanPenerima: catatan,
@@ -501,6 +561,7 @@ export default function App() {
         prev.map((s) => (s.id === sjId ? updated : s))
       );
       firestoreSaveSuratJalan(updated);
+      createOrSyncSetoranFromSuratJalan(updated, undefined, today, timeNow);
 
       if (target.permintaanId) {
         handleUpdatePermintaanStatus(target.permintaanId, 'Selesai');
@@ -517,6 +578,7 @@ export default function App() {
       tanggalTerima?: string;
       jamTerima?: string;
       catatanPenerima?: string;
+      nominalSetoran?: number;
     }
   ) => {
     const target = suratJalanList.find((s) => s.id === sjId);
@@ -524,6 +586,7 @@ export default function App() {
       const updated = {
         ...target,
         status,
+        setoran: meta?.nominalSetoran !== undefined ? meta.nominalSetoran : target.setoran,
         penerimaNama: meta?.penerimaNama || target.penerimaNama,
         tanggalTerima: meta?.tanggalTerima || target.tanggalTerima,
         jamTerima: meta?.jamTerima || target.jamTerima,
@@ -534,9 +597,69 @@ export default function App() {
       );
       firestoreSaveSuratJalan(updated);
 
-      if ((status === 'Diterima' || status === 'Selesai') && target.permintaanId) {
-        handleUpdatePermintaanStatus(target.permintaanId, 'Selesai');
+      if (status === 'Diterima' || status === 'Selesai') {
+        createOrSyncSetoranFromSuratJalan(
+          updated,
+          meta?.nominalSetoran,
+          meta?.tanggalTerima,
+          meta?.jamTerima
+        );
+        if (target.permintaanId) {
+          handleUpdatePermintaanStatus(target.permintaanId, 'Selesai');
+        }
       }
+    }
+  };
+
+  // Admin DC Pusat Konfirmasi Terima Uang Setoran Toko
+  const handleConfirmSetoranToko = (payload: {
+    setoranId: string;
+    nominalDiterima: number;
+    selisih: number;
+    fotoBuktiUrl: string;
+    catatanKonfirmasi?: string;
+    tanggalSetor: string;
+    jamSetor: string;
+  }) => {
+    const target = setoranTokoList.find((s) => s.id === payload.setoranId);
+    if (!target) return;
+
+    const diterimaOleh = currentUser
+      ? `${currentUser.nama} (${currentUser.jabatan})`
+      : 'Admin DC Pusat';
+
+    const updated: SetoranToko = {
+      ...target,
+      status: 'SUDAH SETOR',
+      nominalDiterima: payload.nominalDiterima,
+      selisih: payload.selisih,
+      fotoBuktiUrl: payload.fotoBuktiUrl,
+      catatanKonfirmasi: payload.catatanKonfirmasi,
+      diterimaOleh,
+      tanggalSetor: payload.tanggalSetor,
+      jamSetor: payload.jamSetor,
+      updatedAt: new Date().toISOString(),
+    };
+
+    setSetoranTokoList((prev) => {
+      const next = prev.map((s) => (s.id === payload.setoranId ? updated : s));
+      saveToStorage(STORAGE_KEYS.SETORAN_TOKO, next);
+      return next;
+    });
+    firestoreSaveSetoranToko(updated);
+
+    if (currentUser) {
+      handleAddAuditLog({
+        siapa: diterimaOleh,
+        cabang: target.cabang,
+        aksi: 'Konfirmasi Setoran Toko',
+        nominal: payload.nominalDiterima,
+        keterangan: `Terima setoran ${target.noSuratJalan} dari driver ${target.driverNama} (${target.cabang}): Nominal Setoran ${formatRupiah(target.nominalSetoran)}, Diterima ${formatRupiah(payload.nominalDiterima)}${
+          payload.selisih !== 0
+            ? `, Selisih ${payload.selisih > 0 ? '+' : ''}${formatRupiah(payload.selisih)}`
+            : ''
+        }`,
+      });
     }
   };
 
@@ -1418,6 +1541,20 @@ export default function App() {
             : p
         )
       );
+
+      // 12. Setoran Toko
+      setoranTokoList.forEach((s) => {
+        if (s.cabang === oldName || s.cabangId === updatedC.id) {
+          firestoreSaveSetoranToko({ ...s, cabang: newName });
+        }
+      });
+      setSetoranTokoList((prev) => {
+        const next = prev.map((s) =>
+          s.cabang === oldName || s.cabangId === updatedC.id ? { ...s, cabang: newName } : s
+        );
+        saveToStorage(STORAGE_KEYS.SETORAN_TOKO, next);
+        return next;
+      });
     }
   };
 
@@ -1744,6 +1881,7 @@ export default function App() {
         suratJalanList={suratJalanList}
         permintaanList={permintaanList}
         pengeluaranList={pengeluaranList}
+        setoranTokoList={setoranTokoList}
         dataCabangList={dataCabangList}
         activeOrdersCount={activeOrdersCount}
         appSettings={appSettings}
@@ -1867,6 +2005,15 @@ export default function App() {
             onAddSuratJalan={handleAddSuratJalan}
             onUpdatePermintaanStatus={handleUpdatePermintaanStatus}
             onOpenPrintModal={openPrintModal}
+          />
+        )}
+
+        {activeTab === 'setoranToko' && isDcPusatOrOwner && (
+          <SetoranTokoView
+            currentUser={currentUser}
+            setoranTokoList={setoranTokoList}
+            dataCabangList={dataCabangList}
+            onConfirmSetoranToko={handleConfirmSetoranToko}
           />
         )}
 

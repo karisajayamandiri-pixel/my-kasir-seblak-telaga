@@ -69,13 +69,41 @@ export const AbsensiView: React.FC<AbsensiViewProps> = ({
   const roleNorm = (currentUser.jabatan || '').trim().toLowerCase();
   const isOwner = roleNorm === 'owner';
   const isAdminDcPusat = roleNorm === 'admin dc pusat' || roleNorm === 'admin';
-  const isPusatBranch = (currentUser.cabang || '').trim().toUpperCase() === 'DC PUSAT';
-  const currentBranchName = getBranchName(currentUser.cabang, dataCabangList);
-  const isDcPusatOrOwner =
-    isOwner ||
-    isAdminDcPusat ||
-    isPusatBranch ||
-    currentBranchName.trim().toUpperCase() === 'DC PUSAT';
+  const currentBranchName =
+    getBranchName(
+      currentUser.cabang_id || currentUser.branchId || currentUser.cabang,
+      dataCabangList
+    ) || currentUser.cabang || '';
+  const isDcPusatOrOwner = isOwner || isAdminDcPusat;
+
+  const userBranchObj = dataCabangList.find(
+    (b) =>
+      b.nama === currentBranchName ||
+      b.id === currentUser.cabang_id ||
+      b.branchId === currentUser.branchId ||
+      b.id === currentUser.cabang ||
+      b.branchId === currentUser.cabang
+  );
+  const myBranchKeys = new Set(
+    [
+      currentUser.cabang,
+      currentUser.cabang_id,
+      currentUser.branchId,
+      currentBranchName,
+      userBranchObj?.id,
+      userBranchObj?.branchId,
+      userBranchObj?.nama,
+    ]
+      .filter(Boolean)
+      .map((v) => String(v).trim().toUpperCase())
+  );
+  const isMyOwnBranch = (rawCabang?: string, rawCabangId?: string) => {
+    const resolved = getBranchName(rawCabangId || rawCabang, dataCabangList) || rawCabang || '';
+    const candidates = [rawCabang, rawCabangId, resolved]
+      .filter(Boolean)
+      .map((v) => String(v).trim().toUpperCase());
+    return candidates.some((c) => myBranchKeys.has(c));
+  };
 
   const brandName = (appSettings?.namaUsaha || 'TELAGA WARNA').trim() || 'TELAGA WARNA';
   const today = getTodayStr();
@@ -631,9 +659,12 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
     };
   };
 
-  // Sync branch filters for non-DC/Owner accounts & jadwalOffCabang when dataCabangList loads asynchronously
+  // Sync branch filters for non-DC/Owner accounts & prevent access to laporanBulanan
   useEffect(() => {
     if (!isDcPusatOrOwner) {
+      if (activeSubTab === 'laporanBulanan') {
+        setActiveSubTab('presensi');
+      }
       const myBranch = currentBranchName || currentUser.cabang;
       if (myBranch) {
         if (filterCabang !== myBranch) setFilterCabang(myBranch);
@@ -651,16 +682,17 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
       const firstStore = dataCabangList.find((b) => !b.isPusat && (b.nama || '').trim().toUpperCase() !== 'DC PUSAT');
       setJadwalOffCabang(firstStore?.nama || dataCabangList[0]?.nama || 'Semua');
     }
-  }, [dataCabangList, isDcPusatOrOwner, currentBranchName, currentUser.cabang, jadwalOffCabang]);
+  }, [dataCabangList, isDcPusatOrOwner, currentBranchName, currentUser.cabang, jadwalOffCabang, activeSubTab]);
 
   // Sync inline quota draft whenever selected branch or pengaturanOffList changes
   useEffect(() => {
-    if (!jadwalOffCabang || jadwalOffCabang === 'Semua') return;
+    const activeBranch = isDcPusatOrOwner ? jadwalOffCabang : (currentBranchName || currentUser.cabang);
+    if (!activeBranch || activeBranch === 'Semua') return;
     const branchObj = dataCabangList.find(
-      (b) => b.nama === jadwalOffCabang || b.id === jadwalOffCabang || b.branchId === jadwalOffCabang
+      (b) => b.nama === activeBranch || b.id === activeBranch || b.branchId === activeBranch
     );
-    const branchKey = branchObj?.branchId || branchObj?.id || jadwalOffCabang;
-    const setting = getBranchPengaturanOff(branchKey, branchObj?.nama || jadwalOffCabang);
+    const branchKey = branchObj?.branchId || branchObj?.id || activeBranch;
+    const setting = getBranchPengaturanOff(branchKey, branchObj?.nama || activeBranch);
     setInlineQuotaDraft({
       senin: setting.senin ?? 0,
       selasa: setting.selasa ?? 0,
@@ -670,7 +702,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
       sabtu: setting.sabtu ?? 0,
       minggu: setting.minggu ?? 0,
     });
-  }, [jadwalOffCabang, dataCabangList, pengaturanOffList]);
+  }, [jadwalOffCabang, isDcPusatOrOwner, currentBranchName, currentUser.cabang, dataCabangList, pengaturanOffList]);
 
   // Helper: format Date object as local YYYY-MM-DD
   const toLocalYmd = (d: Date): string => {
@@ -991,10 +1023,11 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
   // Filtered absensi table (resolves branch ID & searchCabangInput globally)
   const filteredAbsensi = absensiList.filter((a) => {
     const aBranch = getBranchName(a.cabang_id || a.cabang, dataCabangList) || a.cabang || '';
-    const matchCabang =
-      (isDcPusatOrOwner && effectiveFilterCabang === 'Semua') ||
-      aBranch.trim().toUpperCase() === effectiveFilterCabang.trim().toUpperCase() ||
-      (a.cabang || '').trim().toUpperCase() === effectiveFilterCabang.trim().toUpperCase();
+    const matchCabang = isDcPusatOrOwner
+      ? (effectiveFilterCabang === 'Semua' ||
+          aBranch.trim().toUpperCase() === effectiveFilterCabang.trim().toUpperCase() ||
+          (a.cabang || '').trim().toUpperCase() === effectiveFilterCabang.trim().toUpperCase())
+      : isMyOwnBranch(a.cabang, a.cabang_id);
     const matchSearchCabang =
       !isDcPusatOrOwner ||
       !searchCabangInput.trim() ||
@@ -1009,12 +1042,12 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
   // Summary counts for current filter
   const activeAbsensiSubset = absensiList.filter((a) => {
     const aBranch = getBranchName(a.cabang_id || a.cabang, dataCabangList) || a.cabang || '';
-    return (
-      (!filterTanggal || a.tanggal === filterTanggal) &&
-      ((isDcPusatOrOwner && effectiveFilterCabang === 'Semua') ||
-        aBranch.trim().toUpperCase() === effectiveFilterCabang.trim().toUpperCase() ||
-        (a.cabang || '').trim().toUpperCase() === effectiveFilterCabang.trim().toUpperCase())
-    );
+    const matchCabang = isDcPusatOrOwner
+      ? (effectiveFilterCabang === 'Semua' ||
+          aBranch.trim().toUpperCase() === effectiveFilterCabang.trim().toUpperCase() ||
+          (a.cabang || '').trim().toUpperCase() === effectiveFilterCabang.trim().toUpperCase())
+      : isMyOwnBranch(a.cabang, a.cabang_id);
+    return (!filterTanggal || a.tanggal === filterTanggal) && matchCabang;
   });
 
   const countHadirTepat = activeAbsensiSubset.filter((a) => a.status === 'Tepat Waktu').length;
@@ -1097,18 +1130,20 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
           </span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('laporanBulanan')}
-          className={`px-4 py-2.5 font-bold text-xs rounded-t-xl transition flex items-center gap-2 border-b-2 cursor-pointer ${
-            activeSubTab === 'laporanBulanan'
-              ? 'border-indigo-600 text-indigo-600 bg-indigo-50/50'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <FileSpreadsheet className="w-4 h-4" />
-          <span>Laporan Absensi &amp; Gaji Bulanan</span>
-        </button>
+        {isDcPusatOrOwner && (
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('laporanBulanan')}
+            className={`px-4 py-2.5 font-bold text-xs rounded-t-xl transition flex items-center gap-2 border-b-2 cursor-pointer ${
+              activeSubTab === 'laporanBulanan'
+                ? 'border-indigo-600 text-indigo-600 bg-indigo-50/50'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>Laporan Absensi &amp; Gaji Bulanan</span>
+          </button>
+        )}
       </div>
 
       {/* TAB 1: PRESENSI HARIAN & MANDIRI */}
@@ -1624,25 +1659,35 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
   {activeSubTab === 'jadwalOff' && (() => {
     const weekDays = getWeekDaysMonToSun(today, jadwalOffWeekOffset);
     const weekRangeLabel = `${weekDays[0].shortDate} – ${weekDays[6].shortDate}`;
+    const effectiveJadwalOffCabang = isDcPusatOrOwner
+      ? jadwalOffCabang
+      : (currentBranchName || currentUser.cabang);
 
     const selectedBranchObj =
-      jadwalOffCabang === 'Semua'
+      effectiveJadwalOffCabang === 'Semua'
         ? undefined
         : dataCabangList.find(
-            (b) => b.nama === jadwalOffCabang || b.id === jadwalOffCabang || b.branchId === jadwalOffCabang
+            (b) =>
+              b.nama === effectiveJadwalOffCabang ||
+              b.id === effectiveJadwalOffCabang ||
+              b.branchId === effectiveJadwalOffCabang
           );
 
     const visibleEmployees = karyawanList
       .filter((k) => {
         const empBranchName = getBranchName(k.cabang_id || k.branchId || k.cabang, dataCabangList) || k.cabang || '';
+        if (!isDcPusatOrOwner) {
+          return isMyOwnBranch(k.cabang, k.cabang_id || k.branchId);
+        }
+
         const matchSearchCabang =
           !searchCabangInput.trim() ||
           empBranchName.toLowerCase().includes(searchCabangInput.toLowerCase().trim()) ||
           (k.nama || '').toLowerCase().includes(searchCabangInput.toLowerCase().trim());
 
         if (!matchSearchCabang) return false;
-        if (jadwalOffCabang === 'Semua') return true;
-        if (!selectedBranchObj) return empBranchName === jadwalOffCabang || k.cabang === jadwalOffCabang;
+        if (effectiveJadwalOffCabang === 'Semua') return true;
+        if (!selectedBranchObj) return empBranchName === effectiveJadwalOffCabang || k.cabang === effectiveJadwalOffCabang;
 
         const bKey = selectedBranchObj.branchId || selectedBranchObj.id;
         return (
@@ -1666,29 +1711,31 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
             <div className="min-w-[190px] flex-1 sm:w-56">
               <BottomSheetPickerTrigger
                 size="sm"
-                valueTitle={jadwalOffCabang === 'Semua' ? 'Semua Cabang' : jadwalOffCabang}
+                valueTitle={effectiveJadwalOffCabang === 'Semua' ? 'Semua Cabang' : effectiveJadwalOffCabang}
                 onClick={() => {
                   if (isDcPusatOrOwner) setShowPickerJadwalOffCabang(true);
                 }}
                 disabled={!isDcPusatOrOwner}
                 icon={<Building2 size={14} />}
               />
-              <BottomSheetPicker
-                isOpen={showPickerJadwalOffCabang}
-                onClose={() => setShowPickerJadwalOffCabang(false)}
-                title="Pilih Cabang Jadwal OFF"
-                selectedId={jadwalOffCabang}
-                onSelect={(opt) => setJadwalOffCabang(String(opt.id))}
-                options={[
-                  { id: 'Semua', title: 'Semua Cabang', subtitle: 'Tampilkan seluruh cabang dalam 1 tabel' },
-                  ...dataCabangList.map((b) => ({
-                    id: b.nama,
-                    title: b.nama,
-                    subtitle: b.isPusat ? 'Pusat Distribusi' : 'Cabang Toko',
-                    badge: b.kode,
-                  })),
-                ]}
-              />
+              {isDcPusatOrOwner && (
+                <BottomSheetPicker
+                  isOpen={showPickerJadwalOffCabang}
+                  onClose={() => setShowPickerJadwalOffCabang(false)}
+                  title="Pilih Cabang Jadwal OFF"
+                  selectedId={jadwalOffCabang}
+                  onSelect={(opt) => setJadwalOffCabang(String(opt.id))}
+                  options={[
+                    { id: 'Semua', title: 'Semua Cabang', subtitle: 'Tampilkan seluruh cabang dalam 1 tabel' },
+                    ...dataCabangList.map((b) => ({
+                      id: b.nama,
+                      title: b.nama,
+                      subtitle: b.isPusat ? 'Pusat Distribusi' : 'Cabang Toko',
+                      badge: b.kode,
+                    })),
+                  ]}
+                />
+              )}
             </div>
           </div>
 
@@ -1734,7 +1781,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
         </div>
 
         {/* 2. Compact 1-Row Horizontal Setting Kuota OFF (7 Columns Senin-Minggu) */}
-        {jadwalOffCabang !== 'Semua' ? (
+        {effectiveJadwalOffCabang !== 'Semua' ? (
           <div className="bg-white dark:bg-slate-900 px-3.5 py-2 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
             <div className="min-w-[580px] flex items-center gap-3">
               <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
@@ -1848,7 +1895,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
                             {emp.nama}
                           </span>
                         )}
-                        {jadwalOffCabang === 'Semua' && (
+                        {effectiveJadwalOffCabang === 'Semua' && (
                           <span className="text-[10px] text-slate-400 dark:text-slate-500 block whitespace-nowrap">
                             {empBranchName}
                           </span>
@@ -1912,8 +1959,8 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
     );
   })()}
 
-  {/* TAB 3: LAPORAN ABSENSI BULANAN (1 BULAN FULL & GAJI) */}
-  {activeSubTab === 'laporanBulanan' && (
+  {/* TAB 3: LAPORAN ABSENSI BULANAN (1 BULAN FULL & GAJI) - KHUSUS OWNER & ADMIN DC PUSAT */}
+  {isDcPusatOrOwner && activeSubTab === 'laporanBulanan' && (
     <div className="space-y-6">
       {/* Header & Filter Controls */}
       <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-4">
@@ -2994,7 +3041,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
       )}
 
       {/* MODAL EDIT GAJI KARYAWAN OLEH OWNER */}
-      {editingGajiEmp && (
+      {isOwner && editingGajiEmp && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 border-2 border-slate-100">
             <div className="flex items-center justify-between border-b pb-3">
@@ -3128,7 +3175,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
       )}
 
       {/* MODAL EDIT GAJI SEMUA KARYAWAN PER CABANG (Filter dari Data Cabang) */}
-      {showGajiCabangModal && (
+      {isOwner && showGajiCabangModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4 border-2 border-slate-100 my-8">
             <div className="flex items-center justify-between border-b pb-3">

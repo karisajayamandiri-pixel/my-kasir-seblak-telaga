@@ -26,6 +26,7 @@ interface PengirimanDriverViewProps {
       tanggalTerima?: string;
       jamTerima?: string;
       catatanPenerima?: string;
+      nominalSetoran?: number;
     }
   ) => void;
   onOpenPrintModal?: (type: 'suratJalan', data: SuratJalan) => void;
@@ -55,6 +56,7 @@ export const PengirimanDriverView: React.FC<PengirimanDriverViewProps> = ({
   const [confirmTerkirimSj, setConfirmTerkirimSj] = useState<SuratJalan | null>(null);
   const [confirmTerimaSj, setConfirmTerimaSj] = useState<SuratJalan | null>(null);
   const [penerimaNamaInput, setPenerimaNamaInput] = useState<string>('Kasir Bertugas');
+  const [nominalSetoranInput, setNominalSetoranInput] = useState<string>('0');
   const [driverNotice, setDriverNotice] = useState<string | null>(null);
 
   const resolveBranch = (raw?: string) => getBranchName(raw, dataCabangList) || raw || '';
@@ -108,16 +110,19 @@ export const PengirimanDriverView: React.FC<PengirimanDriverViewProps> = ({
     };
     onUpdateStokCabang(newStokMap);
 
+    const nominalSetoran = Math.max(0, Number(nominalSetoranInput.replace(/[^\d]/g, '')) || 0);
+
     onUpdateSuratJalanStatus(sj.id, 'Diterima', {
       penerimaNama: (penerimaNamaInput || 'Petugas Cabang').trim() + ' (Ttd Surat Jalan)',
       tanggalTerima: today,
       jamTerima: timeNow,
       catatanPenerima: 'Surat jalan fisik telah ditandatangani dan diverifikasi Driver.',
+      nominalSetoran,
     });
 
     setConfirmTerimaSj(null);
     setDriverNotice(
-      `Pengiriman ${sj.noSuratJalan} selesai diterima. Stok bahan baku cabang ${targetCabang} otomatis bertambah.`
+      `Pengiriman ${sj.noSuratJalan} selesai diterima. Stok cabang ${targetCabang} bertambah & data setoran toko (${formatRupiah(nominalSetoran)}) masuk ke DC Pusat dengan status BELUM SETOR.`
     );
   };
 
@@ -346,6 +351,7 @@ export const PengirimanDriverView: React.FC<PengirimanDriverViewProps> = ({
                           type="button"
                           onClick={() => {
                             setPenerimaNamaInput('Kasir Bertugas');
+                            setNominalSetoranInput(String(Number(sj.setoran) || 0));
                             setConfirmTerimaSj(sj);
                           }}
                           className="w-full py-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-black rounded-2xl text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 transition cursor-pointer active:scale-95"
@@ -434,6 +440,24 @@ export const PengirimanDriverView: React.FC<PengirimanDriverViewProps> = ({
                   placeholder="Contoh: Kasir Bertugas"
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-bold text-slate-800 dark:text-slate-100"
                 />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Nominal Setoran Toko Dibawa Driver (Rp)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step={500}
+                  value={nominalSetoranInput}
+                  onChange={(e) => setNominalSetoranInput(e.target.value)}
+                  placeholder="0"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-black text-slate-800 dark:text-slate-100 tabular-nums"
+                />
+                <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
+                  Otomatis masuk ke menu Setoran Toko DC Pusat dengan status <strong>BELUM SETOR</strong> sampai diserahkan ke Admin DC Pusat.
+                </p>
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t dark:border-slate-800">

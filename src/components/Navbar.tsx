@@ -10,7 +10,7 @@ import {
   AlertTriangle,
   KeyRound,
 } from 'lucide-react';
-import { Karyawan, Cabang, ActiveTab, SuratJalan, PermintaanBarang, PengeluaranToko, DataCabang, AppSettings } from '../types';
+import { Karyawan, Cabang, ActiveTab, SuratJalan, PermintaanBarang, PengeluaranToko, DataCabang, AppSettings, SetoranToko } from '../types';
 import { getBranchName } from '../utils/branchHelper';
 import { DEFAULT_APP_SETTINGS, DEFAULT_LOGO_URL } from '../utils/theme';
 
@@ -22,6 +22,7 @@ interface NavbarProps {
   suratJalanList: SuratJalan[];
   permintaanList: PermintaanBarang[];
   pengeluaranList?: PengeluaranToko[];
+  setoranTokoList?: SetoranToko[];
   dataCabangList?: DataCabang[];
   activeOrdersCount?: number;
   appSettings?: AppSettings;
@@ -35,6 +36,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   suratJalanList,
   permintaanList,
   pengeluaranList = [],
+  setoranTokoList = [],
   dataCabangList = [],
   activeOrdersCount = 0,
   appSettings,
@@ -66,6 +68,11 @@ export const Navbar: React.FC<NavbarProps> = ({
   // Count pending pengeluaran needing ACC at DC
   const pendingExpenses = pengeluaranList.filter(
     (p) => p.status === 'Menunggu ACC'
+  ).length;
+
+  // Count pending store deposits (BELUM SETOR) at DC
+  const belumSetorCount = setoranTokoList.filter(
+    (s) => s.status === 'BELUM SETOR'
   ).length;
 
   // Count active driver deliveries
@@ -120,6 +127,12 @@ export const Navbar: React.FC<NavbarProps> = ({
       { id: 'bahanBaku', label: 'Bahan Baku & DC', dcOnly: true },
       { id: 'stokCabang', label: 'Permintaan & Stok Cabang' },
       { id: 'suratJalan', label: 'Surat Jalan DC', dcOnly: true, badge: pendingRequests },
+      {
+        id: 'setoranToko',
+        label: 'Setoran Toko',
+        dcOnly: true,
+        badge: isDcPusat && belumSetorCount > 0 ? belumSetorCount : undefined,
+      },
       { id: 'terimaBarang', label: 'Terima Barang', branchOnly: !isSupervisorArea, badge: incomingShipments },
       { id: 'absensi', label: 'Absensi' },
       { id: 'bukaTutup', label: 'Buka / Tutup Toko' },

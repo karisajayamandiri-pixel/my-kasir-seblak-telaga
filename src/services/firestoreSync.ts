@@ -28,6 +28,7 @@ import {
   MenuCabang,
   GajiKaryawanSetting,
   AppSettings,
+  SetoranToko,
   OWNER_EMAIL,
   FullResetOptions,
   FullResetResult,
@@ -69,6 +70,7 @@ export const FIRESTORE_COLLECTIONS = {
   PERMINTAAN: 'permintaan',
   LAPORAN_HARIAN: 'laporanHarian',
   AUDIT_LOG: 'auditLog',
+  SETORAN_TOKO: 'setoranToko',
 };
 
 /**
@@ -547,6 +549,7 @@ export function subscribeToRealtimeFirestore(callbacks: {
   onPermintaan: (list: PermintaanBarang[]) => void;
   onLaporanHarian: (list: LaporanHarian[]) => void;
   onAuditLog: (list: AuditLog[]) => void;
+  onSetoranToko?: (list: SetoranToko[]) => void;
 }): () => void {
   const unsubscribers: (() => void)[] = [];
   let isDisposed = false;
@@ -656,6 +659,9 @@ export function subscribeToRealtimeFirestore(callbacks: {
         { col: FIRESTORE_COLLECTIONS.PERMINTAAN, apply: (rows) => callbacks.onPermintaan(rows.map((r) => r.data as PermintaanBarang)) },
         { col: FIRESTORE_COLLECTIONS.LAPORAN_HARIAN, apply: (rows) => callbacks.onLaporanHarian(rows.map((r) => r.data as LaporanHarian)) },
         { col: FIRESTORE_COLLECTIONS.AUDIT_LOG, apply: (rows) => callbacks.onAuditLog(rows.map((r) => r.data as AuditLog)) },
+        ...(callbacks.onSetoranToko
+          ? [{ col: FIRESTORE_COLLECTIONS.SETORAN_TOKO, apply: (rows: Array<{ id: string; data: Record<string, any> }>) => callbacks.onSetoranToko?.(rows.map((r) => r.data as SetoranToko)) }]
+          : []),
       ];
 
       await Promise.allSettled(
@@ -901,6 +907,21 @@ export function subscribeToRealtimeFirestore(callbacks: {
       (err) => handleFirestoreError(err, OperationType.LIST, FIRESTORE_COLLECTIONS.AUDIT_LOG)
     )
   );
+
+  // 14. Setoran Toko (optional)
+  if (callbacks.onSetoranToko) {
+    unsubscribers.push(
+      onSnapshot(
+        collection(db, FIRESTORE_COLLECTIONS.SETORAN_TOKO),
+        (snap) => {
+          markServerSync(FIRESTORE_COLLECTIONS.SETORAN_TOKO, snap.metadata.fromCache);
+          const items = snap.docs.map((d) => d.data() as SetoranToko);
+          callbacks.onSetoranToko?.(items);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, FIRESTORE_COLLECTIONS.SETORAN_TOKO)
+      )
+    );
+  }
 
   return () => {
     isDisposed = true;
@@ -1185,3 +1206,24 @@ export async function firestoreSaveAppSettings(settings: AppSettings) {
     handleFirestoreError(err, OperationType.WRITE, `${FIRESTORE_COLLECTIONS.PENGATURAN_APLIKASI}/${settings.id || 'branding'}`);
   }
 }
+
+export async function firestoreSaveSetoranToko(item: SetoranToko) {
+  try {
+    await setDoc(
+      doc(db, FIRESTORE_COLLECTIONS.SETORAN_TOKO, item.id),
+      sanitizeForFirestore(item),
+      { merge: true }
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `${FIRESTORE_COLLECTIONS.SETORAN_TOKO}/${item.id}`);
+  }
+}
+
+export async function firestoreDeleteSetoranToko(id: string) {
+  try {
+    await deleteDoc(doc(db, FIRESTORE_COLLECTIONS.SETORAN_TOKO, id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `${FIRESTORE_COLLECTIONS.SETORAN_TOKO}/${id}`);
+  }
+}
+

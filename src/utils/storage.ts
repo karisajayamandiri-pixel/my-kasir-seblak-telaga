@@ -19,6 +19,7 @@ export const STORAGE_KEYS = {
   MENU_CABANG: 'seblak_menu_cabang',
   PENGATURAN_GAJI: 'seblak_pengaturan_gaji',
   APP_SETTINGS: 'seblak_app_settings',
+  SETORAN_TOKO: 'seblak_setoran_toko',
 };
 
 export function loadFromStorage<T>(key: string, defaultValue: T): T {

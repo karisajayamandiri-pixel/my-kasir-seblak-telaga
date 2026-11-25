@@ -318,6 +318,33 @@
         "updatedBy": { "type": "string" }
       },
       "required": ["id", "namaUsaha", "logoUrl", "temaWarna", "modeTampilan"]
+    },
+    "SetoranToko": {
+      "title": "SetoranToko",
+      "description": "Data setoran uang toko dari cabang yang dibawa driver menuju DC Pusat",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "suratJalanId": { "type": "string" },
+        "noSuratJalan": { "type": "string" },
+        "tanggal": { "type": "string" },
+        "jam": { "type": "string" },
+        "cabang": { "type": "string" },
+        "cabangId": { "type": "string" },
+        "driverNama": { "type": "string" },
+        "nominalSetoran": { "type": "number" },
+        "status": { "type": "string", "enum": ["BELUM SETOR", "SUDAH SETOR"] },
+        "nominalDiterima": { "type": "number" },
+        "selisih": { "type": "number" },
+        "fotoBuktiUrl": { "type": "string" },
+        "diterimaOleh": { "type": "string" },
+        "tanggalSetor": { "type": "string" },
+        "jamSetor": { "type": "string" },
+        "catatanKonfirmasi": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "suratJalanId", "noSuratJalan", "tanggal", "cabang", "driverNama", "nominalSetoran", "status"]
     }
   },
   "firestore": {
@@ -392,6 +419,10 @@
     "/pengaturan_aplikasi/{settingId}": {
       "schema": "PengaturanAplikasi",
       "description": "Konfigurasi logo, nama usaha, dan tema warna aplikasi"
+    },
+    "/setoranToko/{setoranId}": {
+      "schema": "SetoranToko",
+      "description": "Data setoran toko dari cabang melalui driver ke DC Pusat"
     }
   }
 }

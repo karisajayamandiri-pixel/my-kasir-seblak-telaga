@@ -237,6 +237,30 @@ export interface SuratJalan {
   catatanPenerima?: string;
 }
 
+export type StatusSetoranToko = 'BELUM SETOR' | 'SUDAH SETOR';
+
+export interface SetoranToko {
+  id: string;
+  suratJalanId: string;
+  noSuratJalan: string;
+  tanggal: string; // YYYY-MM-DD
+  jam?: string; // HH:mm
+  cabang: Cabang | string;
+  cabangId?: string;
+  driverNama: string;
+  nominalSetoran: number;
+  status: StatusSetoranToko;
+  nominalDiterima?: number;
+  selisih?: number; // nominalDiterima - nominalSetoran
+  fotoBuktiUrl?: string;
+  diterimaOleh?: string;
+  tanggalSetor?: string;
+  jamSetor?: string;
+  catatanKonfirmasi?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface Absensi {
   id: string;
   tanggal: string; // YYYY-MM-DD
@@ -379,6 +403,7 @@ export type ActiveTab =
   | 'katalog'
   | 'stokCabang'
   | 'suratJalan'
+  | 'setoranToko'
   | 'terimaBarang'
   | 'pengirimanDriver'
   | 'absensi'
