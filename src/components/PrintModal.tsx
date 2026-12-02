@@ -202,12 +202,12 @@ export const PrintModal: React.FC<PrintModalProps> = ({
       : 'auto';
 
   return (
-    <div className="print-modal-root fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+    <div className="print-modal-root fixed inset-0 z-50 bg-black/60 backdrop-blur-xs overflow-y-auto overflow-x-auto p-2 sm:p-4">
       <style>{`@media print { @page { size: ${dynamicPageSize}; } }`}</style>
       {/* Container - hide controls on print, only the printable body will show */}
-      <div className="print-modal-container bg-slate-100 dark:bg-slate-900 rounded-3xl max-w-4xl w-full p-4 shadow-2xl space-y-3 max-h-[95vh] flex flex-col border border-slate-200 dark:border-slate-800">
+      <div className="print-modal-container mx-auto my-1 sm:my-3 bg-slate-100 dark:bg-slate-900 rounded-3xl max-w-4xl w-full p-3 sm:p-4 shadow-2xl space-y-3 h-auto min-h-auto overflow-visible border border-slate-200 dark:border-slate-800">
         {/* Modal Controls Bar (Never printed) */}
-        <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 no-print shrink-0 space-y-3 shadow-xs">
+        <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 no-print space-y-3 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-700 pb-3">
             <div className="flex items-center gap-2">
               <div className="w-8 h-8 rounded-xl bg-orange-100 dark:bg-orange-950/60 text-orange-600 dark:text-orange-400 flex items-center justify-center">
@@ -325,28 +325,6 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                       <span>Sambungkan Bluetooth</span>
                     </button>
                   )}
-
-                  {/* Tombol Utama: Cetak Struk via Bluetooth */}
-                  <button
-                    type="button"
-                    onClick={handlePrintBluetooth}
-                    disabled={isBtPrinting}
-                    className="px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-extrabold rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-blue-500/20 transition cursor-pointer"
-                  >
-                    <Bluetooth className="w-4 h-4" />
-                    <span>{isBtPrinting ? 'Mencetak...' : 'CETAK VIA BLUETOOTH'}</span>
-                  </button>
-
-                  {/* Tombol Alternatif: Cetak USB / Driver Biasa */}
-                  <button
-                    type="button"
-                    onClick={handlePrint}
-                    className="px-3.5 py-2 bg-slate-800 hover:bg-black text-white font-bold rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer"
-                    title="Cetak melalui dialog printer komputer / USB driver"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    <span>Cetak USB / Biasa</span>
-                  </button>
                 </div>
               </div>
 
@@ -430,7 +408,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
 
         {/* Paper Document Preview Area */}
         <div
-          className={`print-modal-scroll flex-1 overflow-y-auto flex justify-center p-2 ${
+          className={`print-modal-scroll h-auto min-h-auto overflow-visible flex justify-center p-2 pb-[100px] ${
             highContrast ? 'print-high-contrast' : ''
           }`}
         >
@@ -456,7 +434,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
             const branchNoHp = branchInfo?.noHp || '-';
 
             return (
-              <div className="receipt-58mm bg-white p-4 shadow-lg border border-slate-300 rounded-lg w-[280px] text-black font-mono text-[11px] leading-tight printable-area">
+              <div className="receipt-58mm bg-white p-4 shadow-lg border border-slate-300 rounded-lg w-[280px] h-auto min-h-auto overflow-visible text-black font-mono text-[11px] leading-tight printable-area">
                 <div className="text-center space-y-1 pb-2 border-b border-dashed border-black">
                   <img
                     src={brandLogoUrl}
@@ -622,7 +600,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
               data.items?.reduce((acc: number, item: any) => acc + (Number(item.qty) || 0), 0) || 0;
 
             return (
-              <div className="receipt-58mm bg-white p-4 shadow-lg border border-slate-300 rounded-lg w-[280px] text-black font-mono text-[11px] leading-tight printable-area">
+              <div className="receipt-58mm bg-white p-4 shadow-lg border border-slate-300 rounded-lg w-[280px] h-auto min-h-auto overflow-visible text-black font-mono text-[11px] leading-tight printable-area">
                 <div className="text-center space-y-1 pb-2 border-b-2 border-dashed border-black">
                   <div className="font-black text-base tracking-wider">
                     TIKET PESANAN DAPUR
@@ -1782,6 +1760,59 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                   <div className="font-bold">({brandName.toUpperCase()} PUSAT)</div>
                 </div>
               </div>
+            </div>
+          )}
+        </div>
+
+        {/* Sticky Print Action Bar (Always accessible while scrolling, never printed) */}
+        <div className="sticky bottom-0 z-20 no-print bg-white/95 dark:bg-slate-800/95 backdrop-blur-md p-3 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-lg flex flex-wrap items-center justify-between gap-2">
+          {isThermalTicketOrReceipt ? (
+            <>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold hidden sm:flex items-center gap-1.5">
+                <Bluetooth className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                <span>
+                  {connectedDevice ? `Terhubung: ${connectedDevice}` : 'Siap cetak Bluetooth / USB'}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2 w-full sm:w-auto">
+                <button
+                  type="button"
+                  onClick={handlePrintBluetooth}
+                  disabled={isBtPrinting}
+                  className="flex-1 sm:flex-none px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-extrabold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md shadow-blue-500/20 transition cursor-pointer"
+                >
+                  <Bluetooth className="w-4 h-4" />
+                  <span>{isBtPrinting ? 'Mencetak...' : 'CETAK VIA BLUETOOTH'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePrint}
+                  className="flex-1 sm:flex-none px-4 py-2.5 bg-slate-800 hover:bg-black text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  title="Cetak melalui dialog printer komputer / USB driver"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>Cetak USB / Biasa</span>
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="flex items-center justify-between gap-2 w-full">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 font-bold rounded-xl text-xs transition cursor-pointer"
+              >
+                Tutup
+              </button>
+              <button
+                type="button"
+                onClick={handlePrint}
+                className="px-5 py-2.5 brand-gradient hover:opacity-95 text-white font-black rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer"
+                title="Cetak via driver printer komputer"
+              >
+                <Printer className="w-4 h-4" />
+                <span>CETAK DOKUMEN (PRINT)</span>
+              </button>
             </div>
           )}
         </div>
