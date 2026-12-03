@@ -46,7 +46,6 @@ import {
   DEFAULT_MANIFEST_SETTINGS,
   normalizeManifestSettings,
   syncManifestSettingsToDocument,
-  applyManifestThemeColor,
 } from './utils/manifestSettings';
 import {
   STORAGE_KEYS,
@@ -313,15 +312,18 @@ export default function App() {
     }
   }, [currentUser, activeTab]);
 
-  // Apply App Theme (CSS vars + light/dark mode), Document Branding, & Realtime Manifest Settings
+  // Apply App Theme (CSS vars + light/dark mode) & In-App Document Branding (independen dari Setting Manifest)
   useEffect(() => {
     applyAppTheme(appSettings);
     syncDocumentBranding(appSettings);
+  }, [appSettings]);
+
+  // Apply Dynamic PWA Manifest (HANYA mengubah <link rel="manifest"> untuk ikon & nama Layar Utama HP saat install)
+  useEffect(() => {
     if (manifestSettings.updatedAt) {
-      applyManifestThemeColor(manifestSettings.themeColor);
       syncManifestSettingsToDocument(manifestSettings);
     }
-  }, [appSettings, manifestSettings]);
+  }, [manifestSettings]);
 
   // Realtime Firestore synchronization for all data (AUTO-SEED PERMANENTLY DISABLED)
   useEffect(() => {
@@ -885,7 +887,6 @@ export default function App() {
     const saved = await firestoreSaveManifestSettings(nextManifest);
     setManifestSettings(saved);
     saveToStorage(STORAGE_KEYS.MANIFEST_SETTINGS, saved);
-    applyManifestThemeColor(saved.themeColor);
     syncManifestSettingsToDocument(saved);
   };
 
@@ -2090,7 +2091,6 @@ export default function App() {
         dataCabangList={dataCabangList}
         activeOrdersCount={activeOrdersCount}
         appSettings={appSettings}
-        manifestSettings={manifestSettings}
       />
 
       {/* Offline Alert Banner (tampil hanya saat internet terputus) */}

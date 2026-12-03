@@ -142,8 +142,8 @@ async function rasterizeSvgDataUrlToPng(svgUrl: string, size: number): Promise<s
 let manifestSyncVersion = 0;
 
 /**
- * Menerapkan Setting Manifest (appName, iconUrl, themeColor) ke <head> dan manifest PWA dinamis.
- * Hanya mengubah metadata browser/PWA tanpa menyentuh state/collection operasional kasir.
+ * Menerapkan Setting Manifest (appName, iconUrl, themeColor) HANYA ke manifest PWA dinamis (<link rel="manifest">)
+ * dan metadata install Layar Utama HP — TIDAK mengubah header, logo, judul tab, ataupun tema warna di dalam aplikasi.
  */
 export function syncManifestSettingsToDocument(settings: ManifestSettings): void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
@@ -152,7 +152,7 @@ export function syncManifestSettingsToDocument(settings: ManifestSettings): void
   const normalized = normalizeManifestSettings(settings);
   const origin = window.location.origin;
 
-  // 1. Meta theme-color
+  // 1. Meta theme-color & Home-Screen install metadata (di luar UI aplikasi)
   let themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (!themeMeta) {
     themeMeta = document.createElement('meta');
@@ -161,28 +161,16 @@ export function syncManifestSettingsToDocument(settings: ManifestSettings): void
   }
   themeMeta.content = normalized.themeColor;
 
-  // 2. Judul Aplikasi & OpenGraph Title
-  const fullAppTitle = normalized.appName;
-  document.title = fullAppTitle;
-  const ogTitle = document.querySelector<HTMLMetaElement>('meta[property="og:title"]');
-  if (ogTitle) ogTitle.content = fullAppTitle;
-
   const appleTitle = document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-title"]');
   if (appleTitle) appleTitle.content = normalized.appName;
 
-  // 3. Favicon & Apple Touch Icon
   const resolvedIcon = resolveAbsoluteUrl(normalized.iconUrl, origin);
-  const iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-  if (iconLink) {
-    iconLink.href = resolvedIcon;
-    iconLink.type = guessImageMimeType(resolvedIcon);
-  }
   const appleIconLink = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
   if (appleIconLink) {
     appleIconLink.href = resolvedIcon;
   }
 
-  // 4. Dynamic Web App Manifest Blob (untuk instalasi / update PWA dengan nama, icon & warna tema terbaru)
+  // 2. Dynamic Web App Manifest Blob (<link rel="manifest">) untuk nama & icon Layar Utama HP saat di-install
   void (async () => {
     try {
       const manifestIconType = guessImageMimeType(resolvedIcon);
@@ -264,30 +252,4 @@ export function syncManifestSettingsToDocument(settings: ManifestSettings): void
   })();
 }
 
-function adjustHexBrightness(hex: string, amount: number): string {
-  const clean = hex.replace('#', '');
-  if (clean.length !== 6) return hex;
-  const clamp = (n: number) => Math.max(0, Math.min(255, n));
-  const r = clamp(parseInt(clean.slice(0, 2), 16) + amount);
-  const g = clamp(parseInt(clean.slice(2, 4), 16) + amount);
-  const b = clamp(parseInt(clean.slice(4, 6), 16) + amount);
-  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
-}
-
-export function applyManifestThemeColor(themeColor?: string): void {
-  if (typeof document === 'undefined') return;
-  const clean = (themeColor || '').trim().toUpperCase();
-  if (!isValidHexColor(clean)) return;
-
-  const root = document.documentElement;
-  const darker = adjustHexBrightness(clean, -28);
-  const darkest = adjustHexBrightness(clean, -44);
-
-  root.style.setProperty('--brand-from', clean);
-  root.style.setProperty('--brand-via', darker);
-  root.style.setProperty('--brand-to', darkest);
-  root.style.setProperty('--brand-primary', clean);
-  root.style.setProperty('--brand-primary-hover', darker);
-  root.style.setProperty('--brand-accent', clean);
-}
 

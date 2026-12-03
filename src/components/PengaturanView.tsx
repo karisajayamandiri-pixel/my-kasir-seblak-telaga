@@ -458,7 +458,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
         </div>
       </div>
 
-      {/* Submenu Tabs: Pengaturan Umum | Setting Manifest */}
+      {/* Submenu Tabs: Pengaturan Utama (Dalam Aplikasi) | Setting Manifest (Luar Aplikasi) */}
       <div className="bg-white dark:bg-slate-900 p-2 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex flex-wrap gap-2">
         <button
           type="button"
@@ -472,8 +472,8 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
               : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <Settings className="w-4 h-4" />
-          <span>Pengaturan Umum</span>
+          <Settings className="w-4 h-4 shrink-0" />
+          <span>Pengaturan Utama (Dalam Aplikasi)</span>
         </button>
 
         <button
@@ -488,8 +488,8 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
               : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <Smartphone className="w-4 h-4" />
-          <span>Setting Manifest</span>
+          <Smartphone className="w-4 h-4 shrink-0" />
+          <span>Setting Manifest (Luar Aplikasi)</span>
         </button>
       </div>
 
@@ -530,10 +530,10 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
             <div>
               <h3 className="font-black text-lg text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <Smartphone className="w-5 h-5 text-red-600 dark:text-red-400" />
-                <span>Setting Manifest</span>
+                <span>Setting Manifest (Luar Aplikasi / Install HP)</span>
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                Atur Nama Aplikasi, Icon Aplikasi, dan Warna Tema aplikasi kasir. Perubahan disimpan ke Cloud Firebase dan otomatis diterapkan ke seluruh HP kasir lainnya.
+                Khusus mengatur <strong>Nama, Icon &amp; Warna di Layar Utama HP</strong> saat aplikasi di-install ke perangkat (file <code className="bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded font-mono text-[11px]">manifest</code>). Header &amp; logo di dalam aplikasi tetap statis sesuai Pengaturan Utama.
               </p>
             </div>
             {manifestSettings.updatedAt && (
@@ -576,7 +576,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
               className="w-full max-w-md px-4 py-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-2xl font-black text-sm text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-red-500"
             />
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Default: <strong>My Telaga</strong>. Nama ini tampil pada header atas, judul tab, icon layar utama HP, dan metadata aplikasi.
+              Default: <strong>My Telaga</strong>. Nama ini hanya tampil di ikon Layar Utama HP setelah aplikasi di-install (bukan header di dalam aplikasi).
             </p>
           </div>
 
@@ -788,36 +788,35 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
                 </div>
               </div>
 
-              {/* Pratinjau Header HP */}
-              <div className="lg:col-span-5 rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 shadow-xs bg-white dark:bg-slate-900">
-                <div className="relative h-14 flex items-center px-4 gap-3">
+              {/* Pratinjau Icon & Nama di Layar Utama HP (Luar Aplikasi) */}
+              <div className="lg:col-span-5 rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 shadow-xs bg-slate-900 text-white">
+                <div className="relative h-6 flex items-center justify-between px-3 text-[10px] font-mono">
                   <svg
-                    viewBox="0 0 400 80"
+                    viewBox="0 0 400 24"
                     preserveAspectRatio="none"
                     className="absolute inset-0 w-full h-full"
                     aria-hidden="true"
                   >
-                    <rect width="400" height="80" fill={safeManifestColor} />
+                    <rect width="400" height="24" fill={safeManifestColor} />
                   </svg>
-                  <div className="relative z-10 w-8 h-8 rounded-xl overflow-hidden bg-white/95 shrink-0 shadow">
+                  <span className="relative z-10 font-bold text-white/95">Status Bar HP</span>
+                  <span className="relative z-10 text-white/90">{safeManifestColor}</span>
+                </div>
+                <div className="p-4 flex flex-col items-center justify-center gap-2 bg-gradient-to-b from-slate-800 to-slate-950">
+                  <div className="w-14 h-14 rounded-2xl overflow-hidden bg-white shadow-lg ring-1 ring-white/20">
                     <img
                       src={draftManifestIconUrl || DEFAULT_MANIFEST_SETTINGS.iconUrl}
                       alt={safeManifestName}
                       className="w-full h-full object-cover"
                     />
                   </div>
-                  <div className="relative z-10 min-w-0 text-white">
-                    <div className="text-xs font-black tracking-wide truncate">
-                      {safeManifestName}
-                    </div>
-                    <div className="text-[10px] text-white/85 font-mono">
-                      {safeManifestColor}
-                    </div>
+                  <div className="text-[11px] font-bold text-white text-center max-w-[140px] truncate">
+                    {safeManifestName}
                   </div>
                 </div>
-                <div className="px-3.5 py-2 text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                <div className="px-3.5 py-2 text-[11px] text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-900 flex items-center gap-1.5 border-t border-slate-200 dark:border-slate-800">
                   <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                  <span>Pratinjau Warna Tema &amp; Icon Aplikasi</span>
+                  <span>Pratinjau Icon &amp; Nama di Layar Utama HP</span>
                 </div>
               </div>
             </div>
