@@ -13,6 +13,7 @@ import {
 import { Karyawan, Cabang, ActiveTab, SuratJalan, PermintaanBarang, PengeluaranToko, DataCabang, AppSettings, SetoranToko } from '../types';
 import { getBranchName } from '../utils/branchHelper';
 import { DEFAULT_APP_SETTINGS, DEFAULT_LOGO_URL } from '../utils/theme';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface NavbarProps {
   currentUser: Karyawan | null;
@@ -196,6 +197,8 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span className="font-semibold">{currentUser.nama}</span>
               <span className="text-white/80">({currentUser.jabatan})</span>
             </div>
+
+            <PWAInstallButton />
 
             <button
               onClick={onLogout}

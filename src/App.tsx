@@ -263,6 +263,20 @@ export default function App() {
   const [showFullResetModal, setShowFullResetModal] = useState(false);
   const [resetToastMessage, setResetToastMessage] = useState<string | null>(null);
   const [appToast, setAppToast] = useState<{ type: 'error' | 'success' | 'info'; message: string } | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   const showAppToast = (type: 'error' | 'success' | 'info', message: string) => {
     setAppToast({ type, message });
@@ -2045,6 +2059,13 @@ export default function App() {
         activeOrdersCount={activeOrdersCount}
         appSettings={appSettings}
       />
+
+      {/* Offline Alert Banner (tampil hanya saat internet terputus) */}
+      {!isOnline && (
+        <div className="bg-red-700 text-white text-xs font-bold px-4 py-2 text-center no-print">
+          Tidak ada koneksi, hubungkan ke internet untuk memantau penjualan
+        </div>
+      )}
 
       {/* Main Content Body */}
       <main className={`flex-1 max-w-7xl w-full mx-auto px-4 py-6 ${printModalState.isOpen ? 'no-print' : ''}`}>
