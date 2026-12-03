@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "My Kasir Telaga Warna",
-  "short_name": "Kasir Telaga Warna",
+  "name": "My Telaga",
+  "short_name": "My Telaga",
   "description": "Aplikasi System Kasir POS & Manajemen Multi Cabang",
   "start_url": "/",
   "scope": "/",

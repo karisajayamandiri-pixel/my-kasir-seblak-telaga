@@ -91,35 +91,7 @@ export function normalizeManifestSettings(
   };
 }
 
-let activeManifestBlobUrl: string | null = null;
-
-function resolveAbsoluteUrl(url: string, origin: string): string {
-  const trimmed = url.trim();
-  if (
-    trimmed.startsWith('http://') ||
-    trimmed.startsWith('https://') ||
-    trimmed.startsWith('data:')
-  ) {
-    return trimmed;
-  }
-  return `${origin}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
-}
-
-function guessImageMimeType(url: string): string {
-  const lower = url.toLowerCase();
-  if (lower.startsWith('data:image/svg+xml') || lower.endsWith('.svg')) {
-    return 'image/svg+xml';
-  }
-  if (lower.startsWith('data:image/jpeg') || lower.endsWith('.jpg') || lower.endsWith('.jpeg')) {
-    return 'image/jpeg';
-  }
-  if (lower.startsWith('data:image/webp') || lower.endsWith('.webp')) {
-    return 'image/webp';
-  }
-  return 'image/png';
-}
-
-async function rasterizeSvgDataUrlToPng(svgUrl: string, size: number): Promise<string | null> {
+export async function rasterizeSvgDataUrlToPng(svgUrl: string, size: number): Promise<string | null> {
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
@@ -139,18 +111,23 @@ async function rasterizeSvgDataUrlToPng(svgUrl: string, size: number): Promise<s
   }
 }
 
-let manifestSyncVersion = 0;
+export function isDefaultMerahManifestIcon(iconUrl?: string): boolean {
+  const clean = (iconUrl || '').trim();
+  if (!clean) return true;
+  if (clean === DEFAULT_MANIFEST_SETTINGS.iconUrl) return true;
+  if (clean.startsWith('/pwa-')) return true;
+  return false;
+}
 
 /**
- * Menerapkan Setting Manifest (appName, iconUrl, themeColor) HANYA ke manifest PWA dinamis (<link rel="manifest">)
- * dan metadata install Layar Utama HP — TIDAK mengubah header, logo, judul tab, ataupun tema warna di dalam aplikasi.
+ * Menjaga tag <link rel="manifest"> selalu mengarah ke /manifest.webmanifest (tanpa membuat manifest Blob baru)
+ * serta memperbarui metadata install Layar Utama HP dari Pengaturan > Setting Manifest.
+ * TIDAK mengubah header, logo, judul tab, ataupun tema warna di dalam aplikasi.
  */
 export function syncManifestSettingsToDocument(settings: ManifestSettings): void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
 
-  const currentVersion = ++manifestSyncVersion;
   const normalized = normalizeManifestSettings(settings);
-  const origin = window.location.origin;
 
   // 1. Meta theme-color & Home-Screen install metadata (di luar UI aplikasi)
   let themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
@@ -164,92 +141,33 @@ export function syncManifestSettingsToDocument(settings: ManifestSettings): void
   const appleTitle = document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-title"]');
   if (appleTitle) appleTitle.content = normalized.appName;
 
-  const resolvedIcon = resolveAbsoluteUrl(normalized.iconUrl, origin);
+  const versionQuery = normalized.updatedAt ? `?v=${encodeURIComponent(normalized.updatedAt)}` : '';
+
   const appleIconLink = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
   if (appleIconLink) {
-    appleIconLink.href = resolvedIcon;
+    if (isDefaultMerahManifestIcon(normalized.iconUrl)) {
+      appleIconLink.href = '/apple-touch-icon.png';
+    } else {
+      const lowerIcon = normalized.iconUrl.toLowerCase();
+      const ext = lowerIcon.includes('image/webp') || lowerIcon.includes('.webp')
+        ? 'webp'
+        : lowerIcon.includes('image/jpeg') || lowerIcon.includes('.jpg') || lowerIcon.includes('.jpeg')
+        ? 'jpg'
+        : 'png';
+      appleIconLink.href = `/manifest-icon-192.${ext}${versionQuery}`;
+    }
   }
 
-  // 2. Dynamic Web App Manifest Blob (<link rel="manifest">) untuk nama & icon Layar Utama HP saat di-install
-  void (async () => {
-    try {
-      const manifestIconType = guessImageMimeType(resolvedIcon);
-      let iconsList: Array<{ src: string; sizes: string; type: string; purpose: string }>;
+  // 2. Pastikan <link rel="manifest"> selalu mengarah ke /manifest.webmanifest (sumber tunggal dari Setting Manifest)
+  let manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+  if (!manifestLink) {
+    manifestLink = document.createElement('link');
+    manifestLink.rel = 'manifest';
+    document.head.appendChild(manifestLink);
+  }
 
-      if (normalized.iconUrl === DEFAULT_MANIFEST_SETTINGS.iconUrl || !normalized.iconUrl) {
-        iconsList = [
-          { src: `${origin}/pwa-192x192.png`, sizes: '192x192', type: 'image/png', purpose: 'any' },
-          { src: `${origin}/pwa-512x512.png`, sizes: '512x512', type: 'image/png', purpose: 'any' },
-          { src: `${origin}/pwa-maskable-192x192.png`, sizes: '192x192', type: 'image/png', purpose: 'maskable' },
-          { src: `${origin}/pwa-maskable-512x512.png`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-        ];
-      } else if (manifestIconType === 'image/svg+xml') {
-        const [png192, png512] = await Promise.all([
-          rasterizeSvgDataUrlToPng(resolvedIcon, 192),
-          rasterizeSvgDataUrlToPng(resolvedIcon, 512),
-        ]);
-        if (currentVersion !== manifestSyncVersion) return;
-
-        if (png192 && png512) {
-          iconsList = [
-            { src: png192, sizes: '192x192', type: 'image/png', purpose: 'any' },
-            { src: png512, sizes: '512x512', type: 'image/png', purpose: 'any' },
-            { src: png512, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-          ];
-        } else {
-          iconsList = [
-            { src: resolvedIcon, sizes: '512x512', type: 'image/svg+xml', purpose: 'any' },
-          ];
-        }
-      } else {
-        iconsList = [
-          { src: resolvedIcon, sizes: '192x192', type: manifestIconType, purpose: 'any' },
-          { src: resolvedIcon, sizes: '512x512', type: manifestIconType, purpose: 'any' },
-          { src: resolvedIcon, sizes: '512x512', type: manifestIconType, purpose: 'maskable' },
-        ];
-      }
-
-      if (currentVersion !== manifestSyncVersion) return;
-
-      const dynamicManifest = {
-        id: `${origin}/`,
-        name: normalized.appName,
-        short_name: normalized.appName.slice(0, 24),
-        description: 'Aplikasi System Kasir POS & Manajemen Multi Cabang',
-        start_url: `${origin}/`,
-        scope: `${origin}/`,
-        display: 'standalone',
-        orientation: 'portrait',
-        theme_color: normalized.themeColor,
-        background_color: '#FFF5F0',
-        lang: 'id',
-        icons: iconsList,
-      };
-
-      const blob = new Blob([JSON.stringify(dynamicManifest)], {
-        type: 'application/manifest+json',
-      });
-      const nextBlobUrl = URL.createObjectURL(blob);
-
-      let manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
-      if (!manifestLink) {
-        manifestLink = document.createElement('link');
-        manifestLink.rel = 'manifest';
-        document.head.appendChild(manifestLink);
-      }
-      manifestLink.href = nextBlobUrl;
-
-      if (activeManifestBlobUrl) {
-        const previousUrl = activeManifestBlobUrl;
-        window.setTimeout(() => {
-          URL.revokeObjectURL(previousUrl);
-        }, 10000);
-      }
-      activeManifestBlobUrl = nextBlobUrl;
-    } catch {
-      // Fallback to static /manifest.webmanifest
-    }
-  })();
+  const targetHref = `/manifest.webmanifest${versionQuery}`;
+  if (manifestLink.getAttribute('href') !== targetHref) {
+    manifestLink.setAttribute('href', targetHref);
+  }
 }
-
-

@@ -130,6 +130,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Always bypass HTTP cache for dynamic /manifest.webmanifest and /manifest-icon*
+  if (
+    requestUrl.pathname === '/manifest.webmanifest' ||
+    requestUrl.pathname === '/manifest.json' ||
+    requestUrl.pathname.startsWith('/manifest-icon')
+  ) {
+    event.respondWith(fetch(request, { cache: 'no-store' }));
+    return;
+  }
+
   // Network-Only pass-through for same-origin assets (no Cache Storage usage)
   event.respondWith(fetch(request));
 });

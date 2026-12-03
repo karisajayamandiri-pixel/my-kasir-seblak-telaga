@@ -52,6 +52,7 @@ import {
   MANIFEST_ICON_PRESETS,
   MANIFEST_THEME_COLOR_PRESETS,
   isValidHexColor,
+  rasterizeSvgDataUrlToPng,
 } from '../utils/manifestSettings';
 
 interface PengaturanViewProps {
@@ -109,7 +110,28 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
   const [isUploadingManifestIcon, setIsUploadingManifestIcon] = useState(false);
   const [isSavingManifest, setIsSavingManifest] = useState(false);
   const [manifestUploadInfo, setManifestUploadInfo] = useState<string>('');
+  const [rasterizedPresetMap, setRasterizedPresetMap] = useState<Record<string, string>>({});
   const manifestFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all(
+      MANIFEST_ICON_PRESETS.map(async (preset) => {
+        const png = await rasterizeSvgDataUrlToPng(preset.iconUrl, 512);
+        return [preset.id, png || ''] as const;
+      })
+    ).then((entries) => {
+      if (cancelled) return;
+      const map: Record<string, string> = {};
+      entries.forEach(([id, png]) => {
+        if (png) map[id] = png;
+      });
+      setRasterizedPresetMap(map);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const cleanName = manifestSettings.appName || DEFAULT_MANIFEST_APP_NAME;
@@ -406,9 +428,20 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
     setIsSavingManifest(true);
     setStatusMessage(null);
     try {
+      let iconUrlToSave = draftManifestIconUrl || DEFAULT_MANIFEST_SETTINGS.iconUrl;
+      if (
+        iconUrlToSave !== DEFAULT_MANIFEST_SETTINGS.iconUrl &&
+        iconUrlToSave.startsWith('data:image/svg+xml')
+      ) {
+        const pngIcon = await rasterizeSvgDataUrlToPng(iconUrlToSave, 512);
+        if (pngIcon) {
+          iconUrlToSave = pngIcon;
+        }
+      }
+
       await onSaveManifestSettings({
         appName: cleanName,
-        iconUrl: draftManifestIconUrl || DEFAULT_MANIFEST_SETTINGS.iconUrl,
+        iconUrl: iconUrlToSave,
         themeColor: cleanHex,
         updatedAt: new Date().toISOString(),
       });
@@ -428,7 +461,9 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
 
   const activePreset = getThemePreset(appSettings.temaWarna);
   const previewBrandName = draftNamaUsaha.trim() || appSettings.namaUsaha || DEFAULT_BUSINESS_NAME;
-  const activeManifestPreset = MANIFEST_ICON_PRESETS.find((p) => p.iconUrl === draftManifestIconUrl);
+  const activeManifestPreset = MANIFEST_ICON_PRESETS.find(
+    (p) => p.iconUrl === draftManifestIconUrl || rasterizedPresetMap[p.id] === draftManifestIconUrl
+  );
   const safeManifestColor = isValidHexColor(draftManifestColor)
     ? draftManifestColor.toUpperCase()
     : DEFAULT_MANIFEST_THEME_COLOR;
@@ -676,7 +711,9 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
               </div>
               <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
                 {MANIFEST_ICON_PRESETS.map((preset) => {
-                  const isSelected = draftManifestIconUrl === preset.iconUrl;
+                  const isSelected =
+                    draftManifestIconUrl === preset.iconUrl ||
+                    rasterizedPresetMap[preset.id] === draftManifestIconUrl;
                   return (
                     <button
                       key={preset.id}
