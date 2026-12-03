@@ -1,4 +1,4 @@
-import { DataCabang } from '../types';
+import { AllTokoState, DataCabang, TokoState } from '../types';
 
 /**
  * Helper to dynamically resolve branch name from Firestore branches collection based on branchId.
@@ -15,6 +15,113 @@ export function getBranchName(branchIdOrName: string | undefined, branches: Data
       (b.name && b.name.toLowerCase() === trimmed.toLowerCase())
   );
   return found ? (found.nama || trimmed) : trimmed;
+}
+
+/**
+ * Compare two branch names/IDs canonically (case-insensitive & resolving branchId <-> nama).
+ */
+export function isSameBranch(
+  branchA: string | undefined,
+  branchB: string | undefined,
+  branches: DataCabang[] = []
+): boolean {
+  if (!branchA || !branchB) return false;
+  const resolvedA = (getBranchName(branchA, branches) || branchA).trim().toLowerCase();
+  const resolvedB = (getBranchName(branchB, branches) || branchB).trim().toLowerCase();
+  return Boolean(resolvedA) && resolvedA === resolvedB;
+}
+
+/**
+ * Lookup TokoState for a branch regardless of key casing, branchId vs nama, or legacy keys.
+ */
+export function getTokoStateForBranch(
+  tokoState: AllTokoState | undefined,
+  branchIdOrName: string | undefined,
+  branches: DataCabang[] = []
+): TokoState | undefined {
+  if (!tokoState || !branchIdOrName) return undefined;
+  const resolvedName = getBranchName(branchIdOrName, branches) || branchIdOrName.trim();
+  const branchObj = branches.find(
+    (b) =>
+      b.id === branchIdOrName.trim() ||
+      b.branchId === branchIdOrName.trim() ||
+      (b.nama || '').toLowerCase() === resolvedName.toLowerCase()
+  );
+
+  const candidates = [
+    resolvedName,
+    branchIdOrName.trim(),
+    branchObj?.nama,
+    branchObj?.branchId,
+    branchObj?.id,
+  ].filter(Boolean) as string[];
+
+  for (const key of candidates) {
+    if (tokoState[key]) return tokoState[key];
+  }
+
+  const lowerCandidates = new Set(candidates.map((c) => c.toLowerCase()));
+  for (const [key, val] of Object.entries(tokoState)) {
+    const keyResolved = (getBranchName(key, branches) || key).trim().toLowerCase();
+    if (lowerCandidates.has(key.trim().toLowerCase()) || lowerCandidates.has(keyResolved)) {
+      return val;
+    }
+  }
+  return undefined;
+}
+
+export function getTokoStateClosedDate(state: TokoState | undefined): string {
+  if (!state || state.status !== 'Tutup') return '';
+  if (state.terakhirTutupTanggal) return state.terakhirTutupTanggal.slice(0, 10);
+  if (state.terakhirUpdate && /^\d{4}-\d{2}-\d{2}/.test(state.terakhirUpdate)) {
+    return state.terakhirUpdate.slice(0, 10);
+  }
+  return '';
+}
+
+export function getTokoStateOpenDate(state: TokoState | undefined): string {
+  if (!state || state.status !== 'Buka') return '';
+  if (state.terakhirUpdate && /^\d{4}-\d{2}-\d{2}/.test(state.terakhirUpdate)) {
+    return state.terakhirUpdate.slice(0, 10);
+  }
+  return '';
+}
+
+/**
+ * True ONLY if the branch was closed ON todayStr (prevents permanent lockout across days).
+ */
+export function isTokoClosedToday(state: TokoState | undefined, todayStr: string): boolean {
+  if (!state || state.status !== 'Tutup') return false;
+  const closedDate = getTokoStateClosedDate(state);
+  return closedDate === todayStr;
+}
+
+/**
+ * True if the branch is still marked 'Buka' from an earlier date (< todayStr).
+ */
+export function isTokoOpenFromPastDay(state: TokoState | undefined, todayStr: string): boolean {
+  if (!state || state.status !== 'Buka') return false;
+  const openDate = getTokoStateOpenDate(state);
+  return Boolean(openDate) && openDate < todayStr;
+}
+
+/**
+ * Returns the effective operational status for todayStr.
+ * A 'Tutup' status from a previous date resets visually to 'Belum Buka' for the new day.
+ */
+export function getEffectiveTokoStatus(
+  state: TokoState | undefined,
+  todayStr: string
+): TokoState['status'] {
+  if (!state) return 'Belum Buka';
+  if (state.status === 'Tutup') {
+    const closedDate = getTokoStateClosedDate(state);
+    if (closedDate && closedDate !== todayStr) {
+      return 'Belum Buka';
+    }
+    return 'Tutup';
+  }
+  return state.status || 'Belum Buka';
 }
 
 /**

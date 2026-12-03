@@ -70,6 +70,7 @@ export interface KatalogMenu {
   free_minuman_id?: string; // ID menu minuman dari katalog_menu kategori Minuman Segar
   promo_cabang_ids?: string[]; // Array branch ID / cabang target promo. Kosong [] = semua cabang, jika diisi hanya aktif di cabang terpilih
   cabang_ids?: string[]; // Array branch ID / cabang di mana menu ini aktif ditampilkan
+  fotoUrl?: string; // Foto menu (data URL terkompresi)
 }
 
 export interface MenuCabang {
@@ -253,6 +254,9 @@ export interface SetoranToko {
   nominalDiterima?: number;
   selisih?: number; // nominalDiterima - nominalSetoran
   fotoBuktiUrl?: string;
+  fotoUploadedAt?: string;
+  fotoDihapusOtomatis?: boolean;
+  fotoDihapusPada?: string;
   diterimaOleh?: string;
   tanggalSetor?: string;
   jamSetor?: string;

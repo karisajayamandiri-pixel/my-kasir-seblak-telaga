@@ -58,6 +58,7 @@
         "free_minuman": { "type": "string", "description": "Keterangan minuman gratis promo (e.g. Es Teh, Es Jeruk)" },
         "free_minuman_id": { "type": "string", "description": "ID menu minuman dari katalog kategori Minuman Segar" },
         "promo_cabang_ids": { "type": "array", "description": "Daftar ID cabang target promo. Kosong [] artinya berlaku di semua cabang" },
+        "fotoUrl": { "type": "string", "description": "Foto menu katalog terkompresi" },
         "updatedAt": { "type": "string" }
       },
       "required": ["id", "nama", "hargaJual"]
@@ -337,6 +338,9 @@
         "nominalDiterima": { "type": "number" },
         "selisih": { "type": "number" },
         "fotoBuktiUrl": { "type": "string" },
+        "fotoUploadedAt": { "type": "string", "description": "Waktu ISO saat foto bukti diunggah untuk hitung mundur hapus otomatis 1x24 jam" },
+        "fotoDihapusOtomatis": { "type": "boolean", "description": "Penanda foto bukti sudah terhapus otomatis setelah 1x24 jam" },
+        "fotoDihapusPada": { "type": "string", "description": "Waktu ISO saat foto bukti dihapus otomatis" },
         "diterimaOleh": { "type": "string" },
         "tanggalSetor": { "type": "string" },
         "jamSetor": { "type": "string" },

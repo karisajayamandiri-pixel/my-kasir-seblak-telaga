@@ -2128,13 +2128,22 @@ export const PesananView: React.FC<PesananViewProps> = ({
                         className="p-2.5 bg-white hover:bg-amber-100/50 border border-amber-200 hover:border-amber-400 rounded-xl flex flex-col justify-between transition shadow-xs hover:shadow-sm cursor-pointer group text-left"
                         title={`Klik untuk menambahkan ${k.nama}`}
                       >
-                        <div>
-                          <span className="text-[9px] font-bold text-amber-600 block uppercase tracking-wider truncate">
-                            {k.kategori || 'Menu'}
-                          </span>
-                          <span className="font-black text-xs text-slate-800 line-clamp-1 group-hover:text-amber-950">
-                            {k.nama}
-                          </span>
+                        <div className="flex items-start gap-2">
+                          {k.fotoUrl && (
+                            <img
+                              src={k.fotoUrl}
+                              alt={k.nama}
+                              className="w-10 h-10 rounded-lg object-cover shrink-0 border border-amber-200 bg-amber-50"
+                            />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <span className="text-[9px] font-bold text-amber-600 block uppercase tracking-wider truncate">
+                              {k.kategori || 'Menu'}
+                            </span>
+                            <span className="font-black text-xs text-slate-800 line-clamp-1 group-hover:text-amber-950">
+                              {k.nama}
+                            </span>
+                          </div>
                         </div>
 
                         {/* Tombol Harga Menu yang Bisa Diklik Langsung */}
@@ -2587,13 +2596,22 @@ export const PesananView: React.FC<PesananViewProps> = ({
                         className="p-2.5 bg-white hover:bg-purple-100/50 border border-purple-200 hover:border-purple-400 rounded-xl flex flex-col justify-between transition shadow-xs hover:shadow-sm cursor-pointer group text-left"
                         title={`Klik untuk menambahkan ${k.nama}`}
                       >
-                        <div>
-                          <span className="text-[9px] font-bold text-purple-600 block uppercase tracking-wider truncate">
-                            {k.kategori || 'Menu'}
-                          </span>
-                          <span className="font-black text-xs text-slate-800 line-clamp-1 group-hover:text-purple-900">
-                            {k.nama}
-                          </span>
+                        <div className="flex items-start gap-2">
+                          {k.fotoUrl && (
+                            <img
+                              src={k.fotoUrl}
+                              alt={k.nama}
+                              className="w-10 h-10 rounded-lg object-cover shrink-0 border border-purple-200 bg-purple-50"
+                            />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <span className="text-[9px] font-bold text-purple-600 block uppercase tracking-wider truncate">
+                              {k.kategori || 'Menu'}
+                            </span>
+                            <span className="font-black text-xs text-slate-800 line-clamp-1 group-hover:text-purple-900">
+                              {k.nama}
+                            </span>
+                          </div>
                         </div>
 
                         {/* Tombol Harga Menu Pengganti yang Bisa Diklik Langsung */}

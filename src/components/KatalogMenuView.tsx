@@ -15,6 +15,9 @@ import {
   ShoppingCart,
   CheckCircle2,
   AlertTriangle,
+  Camera,
+  Upload,
+  Image as ImageIcon,
 } from 'lucide-react';
 import {
   KatalogMenu,
@@ -28,8 +31,8 @@ import {
   MenuCabang,
   AppSettings,
 } from '../types';
-import { formatRupiah } from '../utils/storage';
-import { getStoreBranches, getBranchName } from '../utils/branchHelper';
+import { compressImage, formatRupiah, getTodayStr } from '../utils/storage';
+import { getStoreBranches, getBranchName, getTokoStateForBranch, getEffectiveTokoStatus } from '../utils/branchHelper';
 import { DEFAULT_BUSINESS_NAME } from '../utils/theme';
 import { BottomSheetPicker, BottomSheetPickerTrigger } from './BottomSheetPicker';
 
@@ -97,6 +100,10 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
   const [freeMinumanId, setFreeMinumanId] = useState<string>('');
   const [promoCabangIds, setPromoCabangIds] = useState<string[]>([]); // Multi-select target cabang promo
   const [selectedMenuCabangIds, setSelectedMenuCabangIds] = useState<string[]>([]); // Multi-select ketersediaan menu per cabang (menu_cabang)
+  const [fotoUrl, setFotoUrl] = useState<string>('');
+  const [fotoSizeKb, setFotoSizeKb] = useState<number>(0);
+  const [isCompressingPhoto, setIsCompressingPhoto] = useState<boolean>(false);
+  const [photoError, setPhotoError] = useState<string>('');
 
   // BottomSheetPicker states
   const [showPickerKategori, setShowPickerKategori] = useState<boolean>(false);
@@ -205,6 +212,10 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
     setShowPickerMinuman(false);
     setPromoCabangIds([]);
     setSelectedMenuCabangIds([]); // Kosong = Tampil di Semua Cabang
+    setFotoUrl('');
+    setFotoSizeKb(0);
+    setPhotoError('');
+    setIsCompressingPhoto(false);
     setEditingMenu(null);
     setShowModal(true);
   };
@@ -229,6 +240,10 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
     setFreeMinumanId(foundDrink ? foundDrink.id : (menu.free_minuman_id || ''));
     setShowPickerMinuman(false);
     setPromoCabangIds(Array.isArray(menu.promo_cabang_ids) ? [...menu.promo_cabang_ids] : []);
+    setFotoUrl(menu.fotoUrl || '');
+    setFotoSizeKb(0);
+    setPhotoError('');
+    setIsCompressingPhoto(false);
 
     // Set ketersediaan cabang
     if (menu.cabang_ids && menu.cabang_ids.length > 0) {
@@ -242,6 +257,23 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
       }
     }
     setShowModal(true);
+  };
+
+  const handleFotoMenuUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setPhotoError('');
+    setIsCompressingPhoto(true);
+    try {
+      const compressed = await compressImage(file, 480, 0.7);
+      setFotoUrl(compressed.dataUrl);
+      setFotoSizeKb(compressed.sizeKb);
+    } catch (err: any) {
+      setPhotoError(err?.message || 'Gagal memproses foto menu');
+    } finally {
+      setIsCompressingPhoto(false);
+    }
   };
 
   // Recipe row operations
@@ -297,6 +329,7 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
         free_minuman_id: finalFreeMinumanId,
         promo_cabang_ids: finalPromoCabangIds,
         cabang_ids: finalCabangIds,
+        fotoUrl: fotoUrl || undefined,
       });
     } else {
       const newMenu: KatalogMenu = {
@@ -314,6 +347,7 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
         free_minuman_id: finalFreeMinumanId,
         promo_cabang_ids: finalPromoCabangIds,
         cabang_ids: finalCabangIds,
+        fotoUrl: fotoUrl || undefined,
       };
       onAddKatalog(newMenu);
     }
@@ -339,9 +373,10 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
 
   const currentBranchState =
     tokoState && !isPusatBranch
-      ? tokoState[currentBranchName] || tokoState[currentUser.cabang as Exclude<Cabang, 'DC PUSAT'>]
-      : null;
-  const isTokoBuka = isPusatBranch || currentBranchState?.status === 'Buka';
+      ? getTokoStateForBranch(tokoState, currentBranchName || currentUser.cabang, dataCabangList)
+      : undefined;
+  const effectiveBranchStatus = getEffectiveTokoStatus(currentBranchState, getTodayStr());
+  const isTokoBuka = isPusatBranch || effectiveBranchStatus === 'Buka';
 
   return (
     <div className="space-y-5">
@@ -351,7 +386,7 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
           <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
           <div>
             <strong className="text-amber-900 dark:text-amber-200 block font-black">
-              Akses Transaksi Terkunci - Toko {currentBranchName} Sedang {currentBranchState?.status === 'Tutup' ? 'TUTUP' : 'BELUM BUKA'}
+              Akses Transaksi Terkunci - Toko {currentBranchName} Sedang {effectiveBranchStatus === 'Tutup' ? 'TUTUP' : 'BELUM BUKA'}
             </strong>
             <span className="text-amber-800 dark:text-amber-300">
               Sesuai aturan sistem, katalog menu tidak dapat digunakan untuk melayani transaksi. Harap Buka Toko terlebih dahulu di menu Buka / Tutup Toko.
@@ -465,58 +500,76 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
                 key={menu.id}
                 className="bg-white dark:bg-slate-900 rounded-[16px] border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-xs hover:shadow-sm transition space-y-3.5"
               >
-                {/* Header Card: Kode, Nama, Kategori, Actions/Stok */}
+                {/* Header Card: Foto Menu, Kode, Nama, Kategori, Actions/Stok */}
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
-                  <div className="space-y-1.5 flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="px-2.5 py-0.5 rounded-lg bg-orange-100 dark:bg-orange-950/60 text-orange-800 dark:text-orange-300 font-black text-xs tracking-wider">
-                        {menu.kode}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10px] font-bold">
-                        {menu.kategori}
-                      </span>
-                      {hasPromoPrice && (
-                        <span className="px-2.5 py-0.5 rounded-md bg-red-600 text-white text-[10px] font-black uppercase tracking-wider flex items-center gap-1 shadow-xs">
-                          <Flame className="w-3 h-3" />
-                          PROMO
-                        </span>
+                  <div className="flex items-start gap-3.5 flex-1 min-w-0">
+                    {/* Thumbnail Foto Menu */}
+                    <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden shrink-0 border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+                      {menu.fotoUrl ? (
+                        <img
+                          src={menu.fotoUrl}
+                          alt={menu.nama}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex flex-col items-center justify-center text-slate-400 dark:text-slate-500 p-1 text-center">
+                          <ImageIcon className="w-5 h-5 mb-0.5 opacity-70" />
+                          <span className="text-[9px] font-semibold leading-tight">Tanpa Foto</span>
+                        </div>
                       )}
-                      {hasFreeMinuman && (
-                        <span className="px-2.5 py-0.5 rounded-md bg-amber-500 text-white text-[10px] font-black uppercase tracking-wider flex items-center gap-1 shadow-xs">
-                          FREE + {menu.free_minuman}
+                    </div>
+
+                    <div className="space-y-1.5 flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2.5 py-0.5 rounded-lg bg-orange-100 dark:bg-orange-950/60 text-orange-800 dark:text-orange-300 font-black text-xs tracking-wider">
+                          {menu.kode}
                         </span>
-                      )}
-                      {(hasPromoPrice || hasFreeMinuman) && (
-                        <span className="px-2 py-0.5 rounded-md bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800/60 text-[10px] font-bold">
-                          {menu.promo_cabang_ids && menu.promo_cabang_ids.length > 0
-                            ? `${menu.promo_cabang_ids.length} Cabang Target`
-                            : 'Semua Cabang'}
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10px] font-bold">
+                          {menu.kategori}
                         </span>
-                      )}
-                      {(() => {
-                        const branchStatus = getMenuBranchStatus(menu.id, menu.cabang_ids);
-                        if (branchStatus.isAll) {
+                        {hasPromoPrice && (
+                          <span className="px-2.5 py-0.5 rounded-md bg-red-600 text-white text-[10px] font-black uppercase tracking-wider flex items-center gap-1 shadow-xs">
+                            <Flame className="w-3 h-3" />
+                            PROMO
+                          </span>
+                        )}
+                        {hasFreeMinuman && (
+                          <span className="px-2.5 py-0.5 rounded-md bg-amber-500 text-white text-[10px] font-black uppercase tracking-wider flex items-center gap-1 shadow-xs">
+                            FREE + {menu.free_minuman}
+                          </span>
+                        )}
+                        {(hasPromoPrice || hasFreeMinuman) && (
+                          <span className="px-2 py-0.5 rounded-md bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800/60 text-[10px] font-bold">
+                            {menu.promo_cabang_ids && menu.promo_cabang_ids.length > 0
+                              ? `${menu.promo_cabang_ids.length} Cabang Target`
+                              : 'Semua Cabang'}
+                          </span>
+                        )}
+                        {(() => {
+                          const branchStatus = getMenuBranchStatus(menu.id, menu.cabang_ids);
+                          if (branchStatus.isAll) {
+                            return (
+                              <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 text-[10px] font-bold">
+                                Tampil di Semua Cabang
+                              </span>
+                            );
+                          }
                           return (
-                            <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 text-[10px] font-bold">
-                              Tampil di Semua Cabang
+                            <span className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 text-[10px] font-bold">
+                              Tampil di {branchStatus.activeCount} cabang
                             </span>
                           );
-                        }
-                        return (
-                          <span className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 text-[10px] font-bold">
-                            Tampil di {branchStatus.activeCount} cabang
-                          </span>
-                        );
-                      })()}
+                        })()}
+                      </div>
+                      <h3 className="text-base sm:text-lg font-black text-slate-800 dark:text-slate-100 break-words whitespace-normal">
+                        {menu.nama}
+                      </h3>
+                      {menu.deskripsi && (
+                        <p className="text-xs text-slate-500 dark:text-slate-400 break-words whitespace-normal leading-relaxed">
+                          {menu.deskripsi}
+                        </p>
+                      )}
                     </div>
-                    <h3 className="text-base sm:text-lg font-black text-slate-800 dark:text-slate-100 break-words whitespace-normal">
-                      {menu.nama}
-                    </h3>
-                    {menu.deskripsi && (
-                      <p className="text-xs text-slate-500 dark:text-slate-400 break-words whitespace-normal leading-relaxed">
-                        {menu.deskripsi}
-                      </p>
-                    )}
                   </div>
 
                   {/* Top Right: Actions for Admin or Stock & POS Button for Kasir */}
@@ -808,6 +861,72 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
                     onChange={(e) => setDeskripsi(e.target.value)}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-orange-500"
                   />
+                </div>
+              </div>
+
+              {/* FOTO MENU KATALOG */}
+              <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                    <Camera className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+                    <span>Foto Menu (Opsional)</span>
+                  </label>
+                  {fotoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFotoUrl('');
+                        setFotoSizeKb(0);
+                        setPhotoError('');
+                      }}
+                      className="text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                    >
+                      Hapus Foto
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-3.5">
+                  <div className="w-20 h-20 rounded-xl overflow-hidden shrink-0 border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 flex items-center justify-center">
+                    {fotoUrl ? (
+                      <img
+                        src={fotoUrl}
+                        alt="Preview Foto Menu"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <ImageIcon className="w-7 h-7 text-slate-300 dark:text-slate-600" />
+                    )}
+                  </div>
+
+                  <div className="flex-1 space-y-1.5">
+                    <label className="inline-flex items-center gap-2 px-3.5 py-2 bg-white dark:bg-slate-900 hover:bg-orange-50 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-600 hover:border-orange-400 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer transition">
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleFotoMenuUpload}
+                        className="hidden"
+                      />
+                      <Upload className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" />
+                      <span>
+                        {isCompressingPhoto
+                          ? 'Mengompres foto...'
+                          : fotoUrl
+                          ? 'Ganti Foto Menu'
+                          : 'Pilih / Upload Foto Menu'}
+                      </span>
+                    </label>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                      {fotoSizeKb > 0
+                        ? `Foto terkompres (${fotoSizeKb} KB) • Siap disimpan ke katalog & POS.`
+                        : 'Format JPG/PNG/WebP. Otomatis dikompres agar ringan di katalog & kasir POS.'}
+                    </p>
+                    {photoError && (
+                      <p className="text-[11px] font-bold text-red-600 dark:text-red-400">
+                        {photoError}
+                      </p>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -1241,10 +1360,11 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 brand-gradient hover:opacity-95 text-white font-bold rounded-xl shadow-xs cursor-pointer transition flex items-center gap-1.5"
+                  disabled={isCompressingPhoto}
+                  className="px-5 py-2 brand-gradient hover:opacity-95 disabled:opacity-50 text-white font-bold rounded-xl shadow-xs cursor-pointer transition flex items-center gap-1.5"
                 >
                   <Check className="w-4 h-4" />
-                  <span>Simpan Menu Katalog</span>
+                  <span>{isCompressingPhoto ? 'Memproses Foto...' : 'Simpan Menu Katalog'}</span>
                 </button>
               </div>
             </form>

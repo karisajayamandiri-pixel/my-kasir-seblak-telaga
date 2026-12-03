@@ -6,6 +6,7 @@ import {
   onSnapshot,
   getDocs,
   writeBatch,
+  deleteField,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { db, handleFirestoreError, OperationType } from '../firebase';
@@ -593,11 +594,13 @@ export function subscribeToRealtimeFirestore(callbacks: {
     return map;
   };
 
-  const mapStatusToko = (rows: Array<{ data: Record<string, any> }>) => {
+  const mapStatusToko = (rows: Array<{ id?: string; data: Record<string, any> }>) => {
     const state: AllTokoState = {};
-    rows.forEach(({ data }) => {
-      if (data.cabang) {
-        state[data.cabang] = {
+    rows.forEach(({ id, data }) => {
+      const cabangName =
+        data.cabang || (id ? decodeURIComponent(id) : '');
+      if (cabangName) {
+        state[cabangName] = {
           status: data.status || 'Belum Buka',
           jamBuka: data.jamBuka,
           jamTutup: data.jamTutup,
@@ -747,7 +750,7 @@ export function subscribeToRealtimeFirestore(callbacks: {
       collection(db, FIRESTORE_COLLECTIONS.STATUS_TOKO),
       (snap) => {
         markServerSync(FIRESTORE_COLLECTIONS.STATUS_TOKO, snap.metadata.fromCache);
-        const state = mapStatusToko(snap.docs.map((d) => ({ data: d.data() })));
+        const state = mapStatusToko(snap.docs.map((d) => ({ id: d.id, data: d.data() })));
         callbacks.onStatusToko(state);
       },
       (err) => handleFirestoreError(err, OperationType.LIST, FIRESTORE_COLLECTIONS.STATUS_TOKO)
@@ -990,7 +993,13 @@ export async function firestoreDeleteCabang(id: string) {
 
 export async function firestoreSaveKatalog(menu: KatalogMenu) {
   try {
-    await setDoc(doc(db, FIRESTORE_COLLECTIONS.KATALOG, menu.id), sanitizeForFirestore(menu), { merge: true });
+    const payload: Record<string, unknown> = {
+      ...(sanitizeForFirestore(menu) as unknown as Record<string, unknown>),
+    };
+    if (!menu.fotoUrl) {
+      payload.fotoUrl = deleteField();
+    }
+    await setDoc(doc(db, FIRESTORE_COLLECTIONS.KATALOG, menu.id), payload, { merge: true });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `${FIRESTORE_COLLECTIONS.KATALOG}/${menu.id}`);
   }
@@ -1216,6 +1225,23 @@ export async function firestoreSaveSetoranToko(item: SetoranToko) {
     );
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `${FIRESTORE_COLLECTIONS.SETORAN_TOKO}/${item.id}`);
+  }
+}
+
+export async function firestoreClearSetoranTokoPhoto(id: string, clearedAtIso: string) {
+  try {
+    await setDoc(
+      doc(db, FIRESTORE_COLLECTIONS.SETORAN_TOKO, id),
+      {
+        fotoBuktiUrl: deleteField(),
+        fotoDihapusOtomatis: true,
+        fotoDihapusPada: clearedAtIso,
+        updatedAt: clearedAtIso,
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `${FIRESTORE_COLLECTIONS.SETORAN_TOKO}/${id}`);
   }
 }
 

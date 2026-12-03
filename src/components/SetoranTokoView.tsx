@@ -696,6 +696,11 @@ export const SetoranTokoView: React.FC<SetoranTokoViewProps> = ({
                                 Disetor {item.tanggalSetor} {item.jamSetor || ''}
                               </div>
                             )}
+                            {!item.fotoBuktiUrl && (
+                              <div className="text-[10px] text-slate-400 dark:text-slate-500">
+                                Foto dihapus otomatis (&gt;24 jam)
+                              </div>
+                            )}
                           </div>
 
                           <button
@@ -704,7 +709,7 @@ export const SetoranTokoView: React.FC<SetoranTokoViewProps> = ({
                             className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl font-bold text-xs cursor-pointer min-h-[40px]"
                           >
                             <Eye className="w-3.5 h-3.5" />
-                            <span>Lihat Bukti</span>
+                            <span>{item.fotoBuktiUrl ? 'Lihat Bukti' : 'Detail Laporan'}</span>
                           </button>
                         </div>
                       )}
@@ -821,14 +826,21 @@ export const SetoranTokoView: React.FC<SetoranTokoViewProps> = ({
                                   <span>Konfirmasi Terima Uang</span>
                                 </button>
                               ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setPreviewTarget(item)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-lg text-[11px] transition cursor-pointer"
-                                >
-                                  <Eye className="w-3.5 h-3.5" />
-                                  <span>Lihat Bukti</span>
-                                </button>
+                                <div className="inline-flex flex-col items-end gap-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewTarget(item)}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-lg text-[11px] transition cursor-pointer"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                    <span>{item.fotoBuktiUrl ? 'Lihat Bukti' : 'Detail Laporan'}</span>
+                                  </button>
+                                  {!item.fotoBuktiUrl && (
+                                    <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                                      Foto dihapus (&gt;24 jam)
+                                    </span>
+                                  )}
+                                </div>
                               )}
                             </td>
                           </tr>
@@ -1167,7 +1179,7 @@ export const SetoranTokoView: React.FC<SetoranTokoViewProps> = ({
                         Ambil Foto / Pilih Bukti Terima Uang
                       </span>
                       <span className="text-[10px] text-slate-400">
-                        Foto otomatis dikompres agar ringan & tersimpan ke cloud
+                        Foto otomatis dikompres &amp; akan terhapus otomatis setelah 1×24 jam laporan selesai (data laporan tetap tersimpan)
                       </span>
                     </>
                   )}
@@ -1243,14 +1255,29 @@ export const SetoranTokoView: React.FC<SetoranTokoViewProps> = ({
             </div>
 
             {previewTarget.fotoBuktiUrl ? (
-              <img
-                src={previewTarget.fotoBuktiUrl}
-                alt={`Bukti Setoran ${previewTarget.noSuratJalan}`}
-                className="w-full max-h-80 object-contain rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
-              />
+              <div className="space-y-2">
+                <img
+                  src={previewTarget.fotoBuktiUrl}
+                  alt={`Bukti Setoran ${previewTarget.noSuratJalan}`}
+                  className="w-full max-h-80 object-contain rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                />
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 text-center">
+                  Foto bukti otomatis dihapus dari Firebase 1×24 jam setelah selesai; data laporan tetap tersimpan.
+                </p>
+              </div>
             ) : (
-              <div className="p-8 text-center text-xs text-slate-400 bg-slate-50 dark:bg-slate-800 rounded-xl">
-                Foto bukti tidak tersedia.
+              <div className="p-6 text-center text-xs bg-slate-50 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 space-y-1.5">
+                <Clock className="w-6 h-6 text-slate-400 mx-auto" />
+                <p className="font-bold text-slate-700 dark:text-slate-200">
+                  {previewTarget.fotoDihapusOtomatis
+                    ? 'Foto bukti telah terhapus otomatis (1×24 jam)'
+                    : 'Foto bukti tidak tersedia'}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                  {previewTarget.fotoDihapusOtomatis
+                    ? 'Hanya file foto yang dihapus untuk menjaga penyimpanan Firebase tetap stabil. Seluruh data laporan setoran tetap tersimpan lengkap di bawah ini.'
+                    : 'Foto bukti sudah tidak tersimpan, namun data laporan setoran tetap tersedia di bawah ini.'}
+                </p>
               </div>
             )}
 

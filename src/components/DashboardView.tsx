@@ -27,7 +27,12 @@ import {
   AppSettings,
 } from '../types';
 import { formatRupiah, getTodayStr } from '../utils/storage';
-import { getBranchName, getStoreBranchNames } from '../utils/branchHelper';
+import {
+  getBranchName,
+  getStoreBranchNames,
+  getTokoStateForBranch,
+  getEffectiveTokoStatus,
+} from '../utils/branchHelper';
 import { DEFAULT_BUSINESS_NAME, DEFAULT_LOGO_URL } from '../utils/theme';
 
 interface DashboardViewProps {
@@ -93,13 +98,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   // Current branch status
   const currentBranchState = !isDcPusat
-    ? tokoState[currentBranchName] || tokoState[currentUser.cabang as Exclude<Cabang, 'DC PUSAT'>]
-    : null;
+    ? getTokoStateForBranch(tokoState, currentBranchName || currentUser.cabang, dataCabangList)
+    : undefined;
+  const effectiveBranchStatus = getEffectiveTokoStatus(currentBranchState, today);
 
-  // Kasir today attendance
-  const userTodayAbsen = absensiList.find(
-    (a) => a.karyawanId === currentUser.id && a.tanggal === today
+  // Kasir today attendance (supports karyawanId & karyawan_id, prefers clock-in records)
+  const todayAbsenMatches = absensiList.filter(
+    (a) => (a.karyawanId === currentUser.id || a.karyawan_id === currentUser.id) && a.tanggal === today
   );
+  const userTodayAbsen =
+    todayAbsenMatches.find((a) => a.status === 'Tepat Waktu' || a.status === 'Terlambat') ||
+    todayAbsenMatches[0];
 
   const branchKeys: string[] = getStoreBranchNames(dataCabangList);
 
@@ -284,9 +293,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   ? lowStockDc.length > 0
                     ? 'bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400'
                     : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400'
-                  : currentBranchState?.status === 'Buka'
-                  ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400'
-                  : 'bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400'
+                  : effectiveBranchStatus === 'Buka'
+                  ? 'bg-emerald-100 text-emerald-600'
+                  : 'bg-amber-100 text-amber-600'
               }`}
             >
               {isDcPusat ? (
@@ -299,12 +308,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="text-xl font-black text-slate-800 dark:text-slate-100 tabular-nums">
             {isDcPusat
               ? `${lowStockDc.length} Bahan Baku`
-              : currentBranchState?.status || 'Belum Buka'}
+              : effectiveBranchStatus}
           </div>
           <p className="text-[11px] text-slate-400 mt-1">
             {isDcPusat
               ? 'Perlu segera kulakan ke supplier'
-              : `Buka: ${currentBranchState?.jamBuka || '-'}`}
+              : `Buka: ${effectiveBranchStatus === 'Buka' ? (currentBranchState?.jamBuka || '-') : '-'}`}
           </p>
         </div>
       </div>
@@ -324,18 +333,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {branchKeys.map((cabang) => {
-              const state = tokoState[cabang] || { status: 'Belum Buka' };
+              const state = getTokoStateForBranch(tokoState, cabang, dataCabangList) || { status: 'Belum Buka' as const };
+              const effStatus = getEffectiveTokoStatus(state, today);
               const branchTrx = todayTransactions.filter(
                 (t) => getBranchName(t.cabang, dataCabangList) === cabang
               );
               const branchOmzetToday = branchTrx.reduce((acc, t) => acc + (Number(t.total) || 0), 0);
 
               const badgeColor =
-                state.status === 'Buka'
+                effStatus === 'Buka'
                   ? 'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
-                  : state.status === 'Tutup'
+                  : effStatus === 'Tutup'
                   ? 'bg-slate-100 text-slate-800 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
-                  : state.status === 'Libur'
+                  : effStatus === 'Libur'
                   ? 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800'
                   : 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800';
 
@@ -351,13 +361,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         {cabang}
                       </h4>
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        Kasir: <span className="font-semibold">{state.kasirNama || 'Belum Ditugaskan'}</span>
+                        Kasir: <span className="font-semibold">{effStatus === 'Belum Buka' ? 'Belum Ditugaskan' : (state.kasirNama || 'Belum Ditugaskan')}</span>
                       </p>
                     </div>
                     <span
                       className={`px-2.5 py-1 rounded-full text-xs font-bold border ${badgeColor}`}
                     >
-                      {state.status}
+                      {effStatus}
                     </span>
                   </div>
 
@@ -365,7 +375,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <div>
                       <span className="text-slate-400 block text-[10px]">Jam Buka</span>
                       <span className="font-bold text-slate-700 dark:text-slate-200">
-                        {state.jamBuka || '-'}
+                        {effStatus === 'Belum Buka' ? '-' : (state.jamBuka || '-')}
                       </span>
                     </div>
                     <div>
@@ -502,7 +512,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <span className="font-bold text-slate-700 dark:text-slate-200 block">Absensi Masuk Kasir</span>
                   <span className="text-slate-500 dark:text-slate-400 text-[11px]">
                     {userTodayAbsen
-                      ? `Tercatat Jam: ${userTodayAbsen.jamMasuk}`
+                      ? userTodayAbsen.status === 'Tepat Waktu' || userTodayAbsen.status === 'Terlambat'
+                        ? `Tercatat Jam: ${userTodayAbsen.jamMasuk}`
+                        : `Keterangan: ${userTodayAbsen.keterangan || userTodayAbsen.status}`
                       : 'Belum melakukan absensi masuk'}
                   </span>
                 </div>
@@ -523,19 +535,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div>
                   <span className="font-bold text-slate-700 dark:text-slate-200 block">Operasional Toko</span>
                   <span className="text-slate-500 dark:text-slate-400 text-[11px]">
-                    {currentBranchState?.status === 'Buka'
-                      ? `Buka sejak ${currentBranchState.jamBuka} (Modal: ${formatRupiah(Number(currentBranchState.modalAwal) || 0)})`
+                    {effectiveBranchStatus === 'Buka'
+                      ? `Buka sejak ${currentBranchState?.jamBuka || '-'} (Modal: ${formatRupiah(Number(currentBranchState?.modalAwal) || 0)})`
                       : 'Toko belum dibuka atau sedang tutup'}
                   </span>
                 </div>
                 <span
                   className={`px-2.5 py-1 rounded-full font-bold text-[11px] ${
-                    currentBranchState?.status === 'Buka'
+                    effectiveBranchStatus === 'Buka'
                       ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
                       : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
                   }`}
                 >
-                  {currentBranchState?.status || 'Belum Buka'}
+                  {effectiveBranchStatus}
                 </span>
               </div>
             </div>

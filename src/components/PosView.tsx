@@ -26,6 +26,7 @@ import {
   ChefHat,
   ArrowRight,
   Wallet,
+  Image as ImageIcon,
 } from 'lucide-react';
 import {
   Karyawan,
@@ -52,7 +53,15 @@ import {
   generateInvoiceNo,
 } from '../utils/storage';
 import { printReceiptViaBluetooth, isWebBluetoothSupported } from '../utils/bluetoothPrinter';
-import { getBranchName, getBranchById, isPromoActiveForBranch, isDeliveryEnabledForBranch } from '../utils/branchHelper';
+import {
+  getBranchName,
+  getBranchById,
+  isPromoActiveForBranch,
+  isDeliveryEnabledForBranch,
+  getTokoStateForBranch,
+  getEffectiveTokoStatus,
+  isTokoClosedToday,
+} from '../utils/branchHelper';
 import { DEFAULT_BUSINESS_NAME } from '../utils/theme';
 
 interface PosViewProps {
@@ -99,12 +108,16 @@ export const PosView: React.FC<PosViewProps> = ({
   const isDeliveryEnabled = isDeliveryEnabledForBranch(currentBranch);
   const today = getTodayStr();
 
-  // Verification checks
+  // Verification checks (requires real clock-in Tepat Waktu / Terlambat)
   const isAbsenToday = absensiList.some(
-    (a) => a.karyawanId === currentUser.id && a.tanggal === today
+    (a) =>
+      (a.karyawanId === currentUser.id || a.karyawan_id === currentUser.id) &&
+      a.tanggal === today &&
+      (a.status === 'Tepat Waktu' || a.status === 'Terlambat')
   );
-  const currentBranchState = tokoState[currentBranchName] || tokoState[currentUser.cabang as Exclude<Cabang, 'DC PUSAT'>];
-  const isTokoBuka = currentBranchState?.status === 'Buka';
+  const currentBranchState = getTokoStateForBranch(tokoState, currentBranchName || currentUser.cabang, dataCabangList);
+  const effectiveBranchStatus = getEffectiveTokoStatus(currentBranchState, today);
+  const isTokoBuka = effectiveBranchStatus === 'Buka';
 
   // Sub-tabs: 'pos' or 'riwayat'
   const [activeSubTab, setActiveSubTab] = useState<'pos' | 'riwayat'>('pos');
@@ -335,9 +348,7 @@ export const PosView: React.FC<PosViewProps> = ({
   const isBelanjaKurang10k = isJarakDiatas15 && subtotalPesanan < 10000 && cart.length > 0;
   const isBelanjaKurang20k = isJarakDiatas15 && subtotalPesanan < 20000 && subtotalPesanan >= 10000;
 
-  const isSudahTutupHariIni =
-    currentBranchState?.sudahTutupHariIni ||
-    (currentBranchState?.status === 'Tutup' && currentBranchState?.terakhirTutupTanggal === today);
+  const isSudahTutupHariIni = isTokoClosedToday(currentBranchState, today);
 
   // Cart operations
   const addToCart = (menu: KatalogMenu) => {
@@ -705,7 +716,7 @@ export const PosView: React.FC<PosViewProps> = ({
                   ? 'Anda belum Absen Masuk dan Toko belum dibuka. Harap lakukan absensi terlebih dahulu.'
                   : !isAbsenToday
                   ? 'Anda belum melakukan Absen Masuk hari ini. Wajib absen tombol sebelum melayani.'
-                  : 'Status Toko masih TUTUP. Harap buka toko & input modal awal laci terlebih dahulu.'}
+                  : `Status Toko masih ${effectiveBranchStatus === 'Tutup' ? 'TUTUP' : 'BELUM BUKA'}. Harap buka toko & input modal awal laci terlebih dahulu.`}
               </p>
             </div>
           </div>
@@ -833,36 +844,52 @@ export const PosView: React.FC<PosViewProps> = ({
                       !stockCheck.available ? 'opacity-70 bg-slate-50/80 dark:bg-slate-900/60' : ''
                     }`}
                   >
-                    <div>
-                      <div className="flex items-start justify-between gap-1.5 mb-1.5 flex-wrap">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-orange-100 dark:bg-orange-950/70 text-orange-800 dark:text-orange-300">
-                            {menu.kode}
-                          </span>
-                          {hasPromoPrice && (
-                            <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-red-600 text-white shadow-xs">
-                              PROMO
-                            </span>
-                          )}
-                          {hasFreeMinuman && (
-                            <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-500 text-white shadow-xs">
-                              FREE + {menu.free_minuman}
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-[10px] font-semibold text-slate-400 dark:text-slate-500">
-                          {menu.kategori}
-                        </span>
+                    <div className="flex items-start gap-3">
+                      <div className="w-20 h-20 rounded-xl overflow-hidden shrink-0 border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+                        {menu.fotoUrl ? (
+                          <img
+                            src={menu.fotoUrl}
+                            alt={menu.nama}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex flex-col items-center justify-center text-slate-400 dark:text-slate-500 p-1 text-center">
+                            <ImageIcon className="w-5 h-5 opacity-70" />
+                            <span className="text-[9px] font-semibold mt-0.5 leading-tight">Foto Menu</span>
+                          </div>
+                        )}
                       </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-1.5 mb-1 flex-wrap">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-orange-100 dark:bg-orange-950/70 text-orange-800 dark:text-orange-300">
+                              {menu.kode}
+                            </span>
+                            {hasPromoPrice && (
+                              <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-red-600 text-white shadow-xs">
+                                PROMO
+                              </span>
+                            )}
+                            {hasFreeMinuman && (
+                              <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-500 text-white shadow-xs">
+                                FREE + {menu.free_minuman}
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[10px] font-semibold text-slate-400 dark:text-slate-500">
+                            {menu.kategori}
+                          </span>
+                        </div>
 
-                      <h4 className="font-extrabold text-slate-800 dark:text-slate-100 text-sm group-hover:text-orange-600 dark:group-hover:text-orange-400 transition line-clamp-1">
-                        {menu.nama}
-                      </h4>
-                      {menu.deskripsi && (
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 line-clamp-2 leading-relaxed">
-                          {menu.deskripsi}
-                        </p>
-                      )}
+                        <h4 className="font-extrabold text-slate-800 dark:text-slate-100 text-sm group-hover:text-orange-600 dark:group-hover:text-orange-400 transition line-clamp-1">
+                          {menu.nama}
+                        </h4>
+                        {menu.deskripsi && (
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 line-clamp-2 leading-relaxed">
+                            {menu.deskripsi}
+                          </p>
+                        )}
+                      </div>
                     </div>
 
                     <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between tabular-nums">
@@ -1386,38 +1413,49 @@ export const PosView: React.FC<PosViewProps> = ({
               </div>
             ) : (
               <div className="space-y-3 max-h-[260px] overflow-y-auto pr-1">
-                {cart.map((item) => (
+                {cart.map((item) => {
+                  const katalogPhoto = katalogList.find((k) => k.id === item.katalogId)?.fotoUrl;
+                  return (
                   <div
                     key={item.katalogId}
                     className="p-3 bg-slate-50 dark:bg-slate-800/70 rounded-xl border border-slate-200/60 dark:border-slate-700 space-y-2 text-xs"
                   >
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <div className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5 flex-wrap">
-                          <span>{item.nama}</span>
-                          {item.harga_promo && item.hargaAsli && item.harga_promo < item.hargaAsli && (
-                            <span className="text-[9px] font-black bg-red-600 text-white px-1.5 py-0.5 rounded shadow-xs">
-                              PROMO
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                        {katalogPhoto && (
+                          <img
+                            src={katalogPhoto}
+                            alt={item.nama}
+                            className="w-11 h-11 rounded-lg object-cover shrink-0 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                          />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5 flex-wrap">
+                            <span>{item.nama}</span>
+                            {item.harga_promo && item.hargaAsli && item.harga_promo < item.hargaAsli && (
+                              <span className="text-[9px] font-black bg-red-600 text-white px-1.5 py-0.5 rounded shadow-xs">
+                                PROMO
+                              </span>
+                            )}
+                            {item.free_minuman && (
+                              <span className="text-[9px] font-black bg-amber-500 text-white px-1.5 py-0.5 rounded shadow-xs">
+                                FREE + {item.free_minuman}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                            {item.hargaAsli && item.harga_promo && item.harga_promo < item.hargaAsli && (
+                              <span className="line-through text-slate-400 dark:text-slate-500 text-[10px]">
+                                {formatRupiah(item.hargaAsli)}
+                              </span>
+                            )}
+                            <span className={item.harga_promo && item.hargaAsli && item.harga_promo < item.hargaAsli ? "text-red-600 dark:text-red-400 font-bold" : ""}>
+                              {formatRupiah(item.harga)} / porsi
                             </span>
-                          )}
-                          {item.free_minuman && (
-                            <span className="text-[9px] font-black bg-amber-500 text-white px-1.5 py-0.5 rounded shadow-xs">
-                              FREE + {item.free_minuman}
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                          {item.hargaAsli && item.harga_promo && item.harga_promo < item.hargaAsli && (
-                            <span className="line-through text-slate-400 dark:text-slate-500 text-[10px]">
-                              {formatRupiah(item.hargaAsli)}
-                            </span>
-                          )}
-                          <span className={item.harga_promo && item.hargaAsli && item.harga_promo < item.hargaAsli ? "text-red-600 dark:text-red-400 font-bold" : ""}>
-                            {formatRupiah(item.harga)} / porsi
-                          </span>
+                          </div>
                         </div>
                       </div>
-                      <span className="font-extrabold text-orange-700 dark:text-orange-400">
+                      <span className="font-extrabold text-orange-700 dark:text-orange-400 shrink-0">
                         {formatRupiah(item.subtotal)}
                       </span>
                     </div>
@@ -1490,7 +1528,8 @@ export const PosView: React.FC<PosViewProps> = ({
                       </div>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 

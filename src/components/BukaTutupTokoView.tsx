@@ -32,7 +32,17 @@ import {
   formatWaPhone,
 } from '../utils/storage';
 import { DEFAULT_BUSINESS_NAME } from '../utils/theme';
-import { getBranchName, getBranchId, getStoreBranchNames, isPusatBranch } from '../utils/branchHelper';
+import {
+  getBranchName,
+  getStoreBranchNames,
+  isPusatBranch,
+  isSameBranch,
+  getTokoStateForBranch,
+  getTokoStateOpenDate,
+  isTokoClosedToday,
+  isTokoOpenFromPastDay,
+  getEffectiveTokoStatus,
+} from '../utils/branchHelper';
 
 interface BukaTutupTokoViewProps {
   currentUser: Karyawan;
@@ -65,41 +75,48 @@ export const BukaTutupTokoView: React.FC<BukaTutupTokoViewProps> = ({
   pengeluaranList,
   onAddAuditLog,
   onOpenPrintModal,
-  ownerPhone = '081234567890',
+  ownerPhone: ownerPhoneProp,
   dataCabangList = [],
   appSettings,
 }) => {
   const brandName = (appSettings?.namaUsaha || DEFAULT_BUSINESS_NAME).trim() || DEFAULT_BUSINESS_NAME;
-  const isDcPusat =
-    isPusatBranch(currentUser.cabang, dataCabangList) ||
-    (currentUser.jabatan || '').trim().toUpperCase() === 'OWNER';
+  const roleNorm = (currentUser.jabatan || '').trim().toLowerCase();
+  const isOwnerOrAdminDc =
+    roleNorm === 'owner' || roleNorm === 'admin dc pusat' || roleNorm === 'admin';
+  const isActingAtPusat = isPusatBranch(currentUser.cabang, dataCabangList);
   const currentBranchName =
-    getBranchName(currentUser.cabang_id || currentUser.cabang, dataCabangList) || currentUser.cabang;
+    getBranchName(currentUser.cabang_id || currentUser.branchId || currentUser.cabang, dataCabangList) || currentUser.cabang;
   const currentCabang = currentBranchName as Exclude<Cabang, 'DC PUSAT'>;
   const today = getTodayStr();
 
-  const matchesBranch = (raw?: string, target: string = currentBranchName) => {
-    const a = (getBranchName(raw, dataCabangList) || raw || '').trim().toUpperCase();
-    const b = (getBranchName(target, dataCabangList) || target || '').trim().toUpperCase();
-    return Boolean(a) && a === b;
-  };
+  const resolvedOwnerPhone =
+    ownerPhoneProp ||
+    karyawanList.find((k) => (k.jabatan || '').trim().toLowerCase() === 'owner' && k.status === 'Aktif')?.hp ||
+    karyawanList.find((k) => (k.jabatan || '').trim().toLowerCase() === 'owner')?.hp ||
+    '081234567890';
 
-  // Check if clocked in today
+  const matchesBranch = (raw?: string, target: string = currentBranchName) =>
+    isSameBranch(raw, target, dataCabangList);
+
+  // Check if user actually clocked in today (Hadir Tepat Waktu / Terlambat)
   const isAbsenToday = absensiList.some(
-    (a) => a.karyawanId === currentUser.id && a.tanggal === today
+    (a) =>
+      (a.karyawanId === currentUser.id || a.karyawan_id === currentUser.id) &&
+      a.tanggal === today &&
+      (a.status === 'Tepat Waktu' || a.status === 'Terlambat')
   );
 
-  const currentBranchIdKey = getBranchId(currentBranchName, dataCabangList);
-  const myBranchState = !isDcPusat
-    ? (tokoState[currentBranchName] ||
-        tokoState[currentBranchIdKey] ||
-        tokoState[currentUser.cabang as Exclude<Cabang, 'DC PUSAT'>])
-    : null;
+  const myBranchState = !isActingAtPusat
+    ? getTokoStateForBranch(tokoState, currentBranchName, dataCabangList)
+    : undefined;
 
-  // Rule: Cek apakah toko sudah pernah tutup hari ini (Maksimal buka toko 1x per hari)
-  const isSudahTutupHariIni =
-    myBranchState?.sudahTutupHariIni ||
-    (myBranchState?.status === 'Tutup' && myBranchState?.terakhirTutupTanggal === today);
+  // Date-aware status resolution so yesterday's 'Tutup' resets cleanly on a new day
+  const effectiveMyStatus = getEffectiveTokoStatus(myBranchState, today);
+  const isSudahTutupHariIni = isTokoClosedToday(myBranchState, today);
+  const isStaleOpenFromPastDay = isTokoOpenFromPastDay(myBranchState, today);
+  const staleOpenDate = getTokoStateOpenDate(myBranchState);
+  const activeShiftDate = isStaleOpenFromPastDay && staleOpenDate ? staleOpenDate : today;
+  const [resetTargetBranch, setResetTargetBranch] = useState<string | null>(null);
 
   // Open store modal & form
   const [showBukaModal, setShowBukaModal] = useState(false);
@@ -117,9 +134,9 @@ export const BukaTutupTokoView: React.FC<BukaTutupTokoViewProps> = ({
   const [submittedLaporan, setSubmittedLaporan] = useState<LaporanHarian | null>(null);
   const [isCopied, setIsCopied] = useState(false);
 
-  // Today's branch transactions
+  // Active shift branch transactions (today, or past open shift date if closing yesterday's forgotten shift)
   const todayBranchTrx = transaksiList.filter(
-    (t) => matchesBranch(t.cabang) && t.tanggal === today && t.status === 'Sukses'
+    (t) => matchesBranch(t.cabang) && t.tanggal === activeShiftDate && t.status === 'Sukses'
   );
 
   const totalOmzetToday = todayBranchTrx.reduce((acc, t) => acc + (Number(t.total) || 0), 0);
@@ -131,9 +148,9 @@ export const BukaTutupTokoView: React.FC<BukaTutupTokoViewProps> = ({
     .filter((t) => t.metodeBayar === 'Cash')
     .reduce((acc, t) => acc + (Number(t.total) || 0), 0);
 
-  // OTOMATIS: Ambil semua pengeluaran hari ini yang statusnya Disetujui di cabang tersebut
+  // OTOMATIS: Ambil semua pengeluaran pada tanggal shift aktif yang statusnya Disetujui
   const branchApprovedExpenses = pengeluaranList.filter(
-    (p) => matchesBranch(p.cabang) && p.tanggal === today && p.status === 'Disetujui'
+    (p) => matchesBranch(p.cabang) && p.tanggal === activeShiftDate && p.status === 'Disetujui'
   );
   const totalPengeluaranAcc = branchApprovedExpenses.reduce((sum, p) => sum + (Number(p.nominal) || 0), 0);
 
@@ -144,9 +161,12 @@ export const BukaTutupTokoView: React.FC<BukaTutupTokoViewProps> = ({
   const modalAwal = Number(myBranchState?.modalAwal) || 0;
   const expectedCashLaci = modalAwal + totalCashTrx - totalPengeluaranAcc;
 
-  // Crew pulang / hadir hari ini
+  // Crew hadir bekerja pada tanggal shift aktif (Hanya Tepat Waktu & Terlambat, tidak termasuk Off/Libur/Izin/Sakit)
   const branchCrewToday = absensiList.filter(
-    (a) => matchesBranch(a.cabang) && a.tanggal === today && a.status !== 'Izin' && a.status !== 'Sakit'
+    (a) =>
+      matchesBranch(a.cabang) &&
+      a.tanggal === activeShiftDate &&
+      (a.status === 'Tepat Waktu' || a.status === 'Terlambat')
   );
   const crewPulangCount = branchCrewToday.length > 0 ? branchCrewToday.length : 1;
   const crewPulangNames =
@@ -154,7 +174,7 @@ export const BukaTutupTokoView: React.FC<BukaTutupTokoViewProps> = ({
       ? branchCrewToday.map((c) => `${c.nama} (${c.jabatan || 'CREW'})`)
       : [`${currentUser.nama} (${currentUser.jabatan})`];
 
-  // Buka Toko (Hanya jika belum tutup hari ini)
+  // Buka Toko (Hanya jika belum tutup hari ini & tidak sedang buka)
   const handleBukaToko = (e: React.FormEvent) => {
     e.preventDefault();
     setBukaError(null);
@@ -163,7 +183,12 @@ export const BukaTutupTokoView: React.FC<BukaTutupTokoViewProps> = ({
       return;
     }
 
-    if (!isAbsenToday) {
+    if (effectiveMyStatus === 'Buka') {
+      setBukaError('Toko saat ini masih berstatus BUKA. Silakan lakukan Tutup Toko terlebih dahulu jika ingin menutup shift.');
+      return;
+    }
+
+    if (!isAbsenToday && !isOwnerOrAdminDc) {
       setBukaError('Anda wajib melakukan Absen Masuk terlebih dahulu di menu Absensi.');
       return;
     }
@@ -173,9 +198,11 @@ export const BukaTutupTokoView: React.FC<BukaTutupTokoViewProps> = ({
     onUpdateTokoState(currentCabang, {
       status: 'Buka',
       jamBuka: getNowShortTime(),
+      jamTutup: undefined,
       kasirNama: currentUser.nama,
       modalAwal: nominalAwal,
       terakhirUpdate: `${today} ${getNowShortTime()}`,
+      terakhirTutupTanggal: undefined,
       sudahTutupHariIni: false,
     });
 
@@ -197,10 +224,12 @@ export const BukaTutupTokoView: React.FC<BukaTutupTokoViewProps> = ({
 
     const cashInput = Number(cashFisikLaci) || 0;
     const selisihCashVal = cashInput - expectedCashLaci;
+    const isClosingPreviousDayShift = isStaleOpenFromPastDay && Boolean(staleOpenDate) && staleOpenDate !== today;
+    const closeDate = isClosingPreviousDayShift ? staleOpenDate : today;
 
     const newLaporan: LaporanHarian = {
       id: 'lap-' + Date.now(),
-      tanggal: today,
+      tanggal: closeDate,
       cabang: currentBranchName,
       kasirId: currentUser.id,
       kasirNama: currentUser.nama,
@@ -232,7 +261,7 @@ export const BukaTutupTokoView: React.FC<BukaTutupTokoViewProps> = ({
       cabang: currentBranchName,
       aksi: 'Tutup Toko',
       nominal: setoranAkhirOtomatis,
-      keterangan: `Tutup Toko ${currentBranchName}: Omzet ${formatRupiah(totalOmzetToday)}, Pengeluaran ACC ${formatRupiah(totalPengeluaranAcc)}, Setoran Akhir ${formatRupiah(setoranAkhirOtomatis)}, Crew Pulang ${crewPulangCount} orang`,
+      keterangan: `Tutup Toko ${currentBranchName} (${closeDate}): Omzet ${formatRupiah(totalOmzetToday)}, Pengeluaran ACC ${formatRupiah(totalPengeluaranAcc)}, Setoran Akhir ${formatRupiah(setoranAkhirOtomatis)}, Crew Pulang ${crewPulangCount} orang`,
     });
 
     onUpdateTokoState(currentCabang, {
@@ -240,9 +269,10 @@ export const BukaTutupTokoView: React.FC<BukaTutupTokoViewProps> = ({
       jamTutup: getNowShortTime(),
       kasirNama: currentUser.nama,
       modalAwal: 0,
-      terakhirUpdate: `${today} ${getNowShortTime()}`,
-      terakhirTutupTanggal: today,
-      sudahTutupHariIni: true,
+      terakhirUpdate: `${closeDate} ${getNowShortTime()}`,
+      terakhirTutupTanggal: closeDate,
+      // Only lock out today's reopening if this closing is for today's shift (not yesterday's forgotten shift)
+      sudahTutupHariIni: !isClosingPreviousDayShift,
     });
 
     setShowTutupModal(false);
@@ -280,7 +310,7 @@ Jam: ${lap.jamBuka || '-'} - ${lap.jamTutup || '-'}`;
   };
 
   const currentWaText = submittedLaporan ? buildLaporanTutupWa(submittedLaporan) : '';
-  const currentWaUrl = `https://wa.me/${formatWaPhone(ownerPhone)}?text=${encodeURIComponent(currentWaText)}`;
+  const currentWaUrl = `https://wa.me/${formatWaPhone(resolvedOwnerPhone)}?text=${encodeURIComponent(currentWaText)}`;
 
   const handleCopyWaText = () => {
     if (!currentWaText) return;
@@ -290,6 +320,34 @@ Jam: ${lap.jamBuka || '-'} - ${lap.jamTutup || '-'}`;
   };
 
   const branches: string[] = getStoreBranchNames(dataCabangList);
+  const visibleBranches = isOwnerOrAdminDc
+    ? branches
+    : branches.filter((b) => matchesBranch(b));
+  const visibleLaporanHarian = isOwnerOrAdminDc
+    ? laporanHarianList
+    : laporanHarianList.filter((lap) => matchesBranch(lap.cabang));
+
+  const handleResetBranchStatus = (branchName: string) => {
+    const targetCabang = branchName as Exclude<Cabang, 'DC PUSAT'>;
+    onUpdateTokoState(targetCabang, {
+      status: 'Belum Buka',
+      jamBuka: undefined,
+      jamTutup: undefined,
+      kasirNama: undefined,
+      modalAwal: 0,
+      terakhirUpdate: `${today} ${getNowShortTime()}`,
+      terakhirTutupTanggal: undefined,
+      sudahTutupHariIni: false,
+    });
+    onAddAuditLog?.({
+      siapa: `${currentUser.nama} (${currentUser.jabatan})`,
+      cabang: branchName,
+      aksi: 'Reset Status Toko',
+      nominal: 0,
+      keterangan: `Mereset status operasional cabang ${branchName} kembali ke Belum Buka`,
+    });
+    setResetTargetBranch(null);
+  };
 
   return (
     <div className="space-y-6">
@@ -309,7 +367,7 @@ Jam: ${lap.jamBuka || '-'} - ${lap.jamTutup || '-'}`;
       </div>
 
       {/* CABANG VIEW */}
-      {!isDcPusat && (
+      {!isActingAtPusat && (
         <div className="space-y-4">
           {isSudahTutupHariIni && (
             <div className="p-4 bg-slate-900 dark:bg-slate-950 border-2 border-slate-700 rounded-2xl text-white shadow-md flex items-center gap-3 text-xs">
@@ -323,7 +381,19 @@ Jam: ${lap.jamBuka || '-'} - ${lap.jamTutup || '-'}`;
             </div>
           )}
 
-          {!isAbsenToday && !isSudahTutupHariIni && (
+          {isStaleOpenFromPastDay && (
+            <div className="p-4 bg-amber-50 dark:bg-amber-950/40 border-2 border-amber-300 dark:border-amber-700 rounded-2xl flex items-center gap-3 text-xs text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <div>
+                <strong className="block">Shift Tanggal Sebelumnya ({staleOpenDate}) Belum Ditutup</strong>
+                <span>
+                  Klik <strong>TUTUP TOKO &amp; CLOSING</strong> untuk menutup shift {staleOpenDate}, setelah itu toko dapat dibuka kembali untuk operasional hari ini ({today}).
+                </span>
+              </div>
+            </div>
+          )}
+
+          {!isAbsenToday && !isSudahTutupHariIni && !isOwnerOrAdminDc && effectiveMyStatus !== 'Buka' && (
             <div className="p-4 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-2xl flex items-center gap-3 text-xs text-red-800 dark:text-red-200">
               <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0" />
               <span>
@@ -343,23 +413,23 @@ Jam: ${lap.jamBuka || '-'} - ${lap.jamTutup || '-'}`;
                   Status Operasional:{' '}
                   <span
                     className={`px-3 py-1 rounded-full text-xs font-black ${
-                      myBranchState?.status === 'Buka'
+                      effectiveMyStatus === 'Buka'
                         ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
-                        : myBranchState?.status === 'Tutup'
+                        : effectiveMyStatus === 'Tutup'
                         ? 'bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200'
                         : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
                     }`}
                   >
-                    {myBranchState?.status || 'Belum Buka'}
+                    {effectiveMyStatus}
                   </span>
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  Kasir: <strong>{currentUser.nama}</strong> ({currentUser.jabatan}) • Jam Buka: <strong>{myBranchState?.jamBuka || '-'}</strong>
+                  Kasir: <strong>{currentUser.nama}</strong> ({currentUser.jabatan}) • Jam Buka: <strong>{effectiveMyStatus === 'Buka' ? (myBranchState?.jamBuka || '-') : '-'}</strong>
                 </p>
               </div>
 
               <div className="flex flex-wrap gap-2">
-                {myBranchState?.status !== 'Buka' ? (
+                {effectiveMyStatus !== 'Buka' ? (
                   <button
                     type="button"
                     disabled={isSudahTutupHariIni}
@@ -398,7 +468,9 @@ Jam: ${lap.jamBuka || '-'} - ${lap.jamTutup || '-'}`;
             {/* Live Financial Metrics Today */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
               <div className="p-3 bg-slate-50 dark:bg-slate-800/70 rounded-xl border border-slate-200 dark:border-slate-700">
-                <span className="text-slate-400 block text-[10px]">Omzet Hari Ini</span>
+                <span className="text-slate-400 block text-[10px]">
+                  {isStaleOpenFromPastDay ? `Omzet (${activeShiftDate})` : 'Omzet Hari Ini'}
+                </span>
                 <span className="font-extrabold tabular-nums text-orange-600 dark:text-orange-400 text-sm">
                   {formatRupiah(totalOmzetToday)}
                 </span>
@@ -438,22 +510,28 @@ Jam: ${lap.jamBuka || '-'} - ${lap.jamTutup || '-'}`;
         </div>
       )}
 
-      {/* MONITORING STATUS SELURUH CABANG */}
+      {/* MONITORING STATUS CABANG */}
       <div className="space-y-3">
         <h3 className="font-bold text-slate-800 dark:text-slate-100 text-sm flex items-center gap-2">
           <Store className="w-4 h-4 text-orange-600 dark:text-orange-400" />
-          <span className="tabular-nums">Status Operasional Seluruh Cabang ({branches.length} Cabang)</span>
+          <span className="tabular-nums">
+            {isOwnerOrAdminDc
+              ? `Status Operasional Seluruh Cabang (${visibleBranches.length} Cabang)`
+              : `Status Operasional Cabang ${currentBranchName}`}
+          </span>
         </h3>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {branches.map((b) => {
-            const bId = getBranchId(b, dataCabangList);
-            const state = tokoState[b] || tokoState[bId] || { status: 'Belum Buka' };
+          {visibleBranches.map((b) => {
+            const rawState = getTokoStateForBranch(tokoState, b, dataCabangList);
+            const effStatus = getEffectiveTokoStatus(rawState, today);
+            const pastOpen = isTokoOpenFromPastDay(rawState, today);
+            const pastOpenDate = getTokoStateOpenDate(rawState);
             const bTrx = transaksiList.filter(
               (t) => matchesBranch(t.cabang, b) && t.tanggal === today && t.status === 'Sukses'
             );
             const bOmzet = bTrx.reduce((acc, t) => acc + (Number(t.total) || 0), 0);
-            const isOpened = state.status === 'Buka';
+            const isOpened = effStatus === 'Buka';
 
             return (
               <div
@@ -464,37 +542,51 @@ Jam: ${lap.jamBuka || '-'} - ${lap.jamTutup || '-'}`;
                     : 'border-slate-200 dark:border-slate-800'
                 }`}
               >
-                <div className="flex items-start justify-between">
+                <div className="flex items-start justify-between gap-2">
                   <div>
                     <h4 className="font-extrabold text-slate-800 dark:text-slate-100 text-base">{b}</h4>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Kasir: <strong className="text-slate-700 dark:text-slate-200">{state.kasirNama || 'Belum Masuk'}</strong>
+                      Kasir: <strong className="text-slate-700 dark:text-slate-200">{effStatus === 'Belum Buka' ? 'Belum Masuk' : (rawState?.kasirNama || 'Belum Masuk')}</strong>
                     </p>
                   </div>
 
                   <span
-                    className={`px-3 py-1 rounded-full text-xs font-black ${
-                      state.status === 'Buka'
+                    className={`px-3 py-1 rounded-full text-xs font-black shrink-0 ${
+                      effStatus === 'Buka'
                         ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
-                        : state.status === 'Tutup'
+                        : effStatus === 'Tutup'
                         ? 'bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200'
                         : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
                     }`}
                   >
-                    {state.status}
+                    {pastOpen ? `Buka (${pastOpenDate})` : effStatus}
                   </span>
                 </div>
 
                 <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 gap-2 text-xs">
                   <div>
                     <span className="text-slate-400 block text-[10px]">Jam Buka</span>
-                    <span className="font-bold tabular-nums text-slate-700 dark:text-slate-200">{state.jamBuka || '-'}</span>
+                    <span className="font-bold tabular-nums text-slate-700 dark:text-slate-200">
+                      {effStatus === 'Belum Buka' ? '-' : (rawState?.jamBuka || '-')}
+                    </span>
                   </div>
                   <div>
                     <span className="text-slate-400 block text-[10px]">Omzet Berjalan</span>
                     <span className="font-black tabular-nums text-orange-600 dark:text-orange-400">{formatRupiah(bOmzet)}</span>
                   </div>
                 </div>
+
+                {isOwnerOrAdminDc && (effStatus === 'Buka' || effStatus === 'Tutup') && (
+                  <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setResetTargetBranch(b)}
+                      className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-[11px] cursor-pointer transition"
+                    >
+                      Reset Status ke Belum Buka
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}
@@ -506,14 +598,16 @@ Jam: ${lap.jamBuka || '-'} - ${lap.jamTutup || '-'}`;
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <h3 className="font-bold text-slate-800 dark:text-slate-100 text-sm flex items-center gap-2">
             <FileText className="w-4 h-4 text-orange-600 dark:text-orange-400" />
-            <span>Riwayat Laporan Closing Toko</span>
+            <span>
+              {isOwnerOrAdminDc ? 'Riwayat Laporan Closing Toko' : `Riwayat Laporan Closing ${currentBranchName}`}
+            </span>
           </h3>
           <span className="text-xs text-slate-400 tabular-nums">
-            Total {laporanHarianList.length} Arsip Closing
+            Total {visibleLaporanHarian.length} Arsip Closing
           </span>
         </div>
 
-        {laporanHarianList.length === 0 ? (
+        {visibleLaporanHarian.length === 0 ? (
           <div className="py-8 text-center text-slate-400 dark:text-slate-500 text-xs">
             Belum ada arsip closing laporan harian yang disimpan.
           </div>
@@ -532,7 +626,7 @@ Jam: ${lap.jamBuka || '-'} - ${lap.jamTutup || '-'}`;
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {laporanHarianList
+                {visibleLaporanHarian
                   .slice()
                   .reverse()
                   .map((lap) => {
@@ -564,7 +658,7 @@ Jam: ${lap.jamBuka || '-'} - ${lap.jamTutup || '-'}`;
                       <td className="py-3 px-3 text-center whitespace-nowrap">
                         <div className="flex items-center justify-center gap-1.5">
                           <a
-                            href={`https://wa.me/${formatWaPhone(ownerPhone)}?text=${encodeURIComponent(
+                            href={`https://wa.me/${formatWaPhone(resolvedOwnerPhone)}?text=${encodeURIComponent(
                               buildLaporanTutupWa({ ...lap, cabang: lapBranchName })
                             )}`}
                             target="_blank"
@@ -598,6 +692,39 @@ Jam: ${lap.jamBuka || '-'} - ${lap.jamTutup || '-'}`;
           </div>
         )}
       </div>
+
+      {/* MODAL: KONFIRMASI RESET STATUS CABANG (OWNER / ADMIN DC PUSAT) */}
+      {resetTargetBranch && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4 border border-slate-200 dark:border-slate-800">
+            <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
+              <AlertTriangle className="w-5 h-5" />
+              <h3 className="font-black text-slate-800 dark:text-slate-100 text-base">
+                Reset Status {resetTargetBranch}?
+              </h3>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              Status operasional cabang <strong>{resetTargetBranch}</strong> akan dikembalikan ke <strong>Belum Buka</strong> sehingga kasir dapat membuka toko kembali hari ini.
+            </p>
+            <div className="flex justify-end gap-2 pt-2 border-t dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setResetTargetBranch(null)}
+                className="px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 font-bold rounded-xl text-xs cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => handleResetBranchStatus(resetTargetBranch)}
+                className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl text-xs cursor-pointer"
+              >
+                Ya, Reset Status
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MODAL: BUKA TOKO */}
       {showBukaModal && (
@@ -687,8 +814,8 @@ Jam: ${lap.jamBuka || '-'} - ${lap.jamTutup || '-'}`;
             <form onSubmit={handleTutupToko} className="space-y-4 text-xs">
               <div className="bg-slate-50 dark:bg-slate-800/70 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2">
                 <div className="font-bold text-slate-700 dark:text-slate-200 text-[11px] pb-1 border-b dark:border-slate-700 flex justify-between">
-                  <span>Perhitungan Otomatis Closing Hari Ini:</span>
-                  <span className="text-slate-500 dark:text-slate-400 font-semibold tabular-nums">{today}</span>
+                  <span>Perhitungan Otomatis Closing:</span>
+                  <span className="text-slate-500 dark:text-slate-400 font-semibold tabular-nums">{activeShiftDate}</span>
                 </div>
                 <div className="flex justify-between text-slate-600 dark:text-slate-300">
                   <span>Total Omzet Penjualan:</span>

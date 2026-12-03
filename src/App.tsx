@@ -79,6 +79,7 @@ import {
   firestoreSavePengaturanGajiBatch,
   firestoreSaveAppSettings,
   firestoreSaveSetoranToko,
+  firestoreClearSetoranTokoPhoto,
 } from './services/firestoreSync';
 import { testConnection } from './firebase';
 
@@ -106,7 +107,7 @@ import { SetoranTokoView } from './components/SetoranTokoView';
 import { PrintModal, PrintDocumentType } from './components/PrintModal';
 import { ResetTotalModal } from './components/ResetTotalModal';
 import { RotateCcw, AlertTriangle, LogOut, CheckCircle, X } from 'lucide-react';
-import { getBranchName } from './utils/branchHelper';
+import { getBranchName, getBranchId, getTokoStateForBranch } from './utils/branchHelper';
 
 const isOwnerRole = (jabatan?: string) => (jabatan || '').trim().toLowerCase() === 'owner';
 const isAdminDcRole = (jabatan?: string) => {
@@ -216,6 +217,12 @@ export default function App() {
   const [setoranTokoList, setSetoranTokoList] = useState<SetoranToko[]>(() =>
     loadFromStorage<SetoranToko[]>(STORAGE_KEYS.SETORAN_TOKO, [])
   );
+  const setoranTokoRef = useRef(setoranTokoList);
+  useEffect(() => {
+    setoranTokoRef.current = setoranTokoList;
+  }, [setoranTokoList]);
+  const autoClearedSetoranPhotoIdsRef = useRef<Set<string>>(new Set());
+
   const gajiSettingsRef = useRef(gajiSettings);
   useEffect(() => {
     gajiSettingsRef.current = gajiSettings;
@@ -394,13 +401,90 @@ export default function App() {
     saveToStorage(STORAGE_KEYS.USED_NOTA_HASHES, usedNotaHashes);
   }, [usedNotaHashes]);
 
+  // Auto-hapus foto bukti Setoran Toko 1x24 jam setelah laporan selesai (status SUDAH SETOR)
+  // HANYA foto yang dihapus di Firebase; seluruh data laporan tetap dipertahankan
+  useEffect(() => {
+    const RETENTION_MS = 24 * 60 * 60 * 1000;
+
+    const getUploadedTimestampMs = (item: SetoranToko): number | null => {
+      if (item.fotoUploadedAt) {
+        const ms = Date.parse(item.fotoUploadedAt);
+        if (!Number.isNaN(ms)) return ms;
+      }
+      if (item.updatedAt) {
+        const ms = Date.parse(item.updatedAt);
+        if (!Number.isNaN(ms)) return ms;
+      }
+      if (item.tanggalSetor) {
+        const hhmm = item.jamSetor && item.jamSetor.includes(':') ? item.jamSetor : '00:00';
+        const safeTime = hhmm.length === 5 ? `${hhmm}:00` : hhmm;
+        const ms = Date.parse(`${item.tanggalSetor}T${safeTime}`);
+        if (!Number.isNaN(ms)) return ms;
+      }
+      return null;
+    };
+
+    const runAutoDeleteExpiredPhotos = () => {
+      const list = setoranTokoRef.current;
+      if (!list || list.length === 0) return;
+
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const expiredIds: string[] = [];
+
+      for (const item of list) {
+        if (item.status !== 'SUDAH SETOR') continue;
+        if (!item.fotoBuktiUrl || item.fotoBuktiUrl.trim() === '') continue;
+        if (autoClearedSetoranPhotoIdsRef.current.has(item.id)) continue;
+
+        const uploadedMs = getUploadedTimestampMs(item);
+        if (uploadedMs !== null && nowMs - uploadedMs >= RETENTION_MS) {
+          expiredIds.push(item.id);
+        }
+      }
+
+      if (expiredIds.length === 0) return;
+
+      expiredIds.forEach((id) => {
+        autoClearedSetoranPhotoIdsRef.current.add(id);
+        void firestoreClearSetoranTokoPhoto(id, nowIso);
+      });
+
+      const expiredSet = new Set(expiredIds);
+      setSetoranTokoList((prev) => {
+        let changed = false;
+        const next = prev.map((item) => {
+          if (!expiredSet.has(item.id)) return item;
+          changed = true;
+          const rest = { ...item };
+          delete rest.fotoBuktiUrl;
+          return {
+            ...rest,
+            fotoDihapusOtomatis: true,
+            fotoDihapusPada: nowIso,
+            updatedAt: nowIso,
+          };
+        });
+        if (changed) {
+          saveToStorage(STORAGE_KEYS.SETORAN_TOKO, next);
+          return next;
+        }
+        return prev;
+      });
+    };
+
+    runAutoDeleteExpiredPhotos();
+    const timer = window.setInterval(runAutoDeleteExpiredPhotos, 60_000);
+    return () => window.clearInterval(timer);
+  }, [setoranTokoList]);
+
   // Auth Handlers
   const handleLoginSuccess = (user: Karyawan, selectedCabang: string) => {
     const normalizedUser = normalizeOwnerRecord(user);
     const roleNorm = (normalizedUser.jabatan || '').trim().toLowerCase();
-    // If Owner chooses a specific branch, set duty to that branch
+    // If Owner or Supervisor Area chooses a specific branch at login, set duty to that branch
     const effectiveCabang = (
-      roleNorm === 'owner' && !isPusatBranch(selectedCabang)
+      (roleNorm === 'owner' || roleNorm === 'supervisor area') && !isPusatBranch(selectedCabang)
         ? selectedCabang
         : normalizedUser.cabang
     ) as Cabang;
@@ -628,17 +712,23 @@ export default function App() {
       ? `${currentUser.nama} (${currentUser.jabatan})`
       : 'Admin DC Pusat';
 
+    const nowIso = new Date().toISOString();
+    autoClearedSetoranPhotoIdsRef.current.delete(payload.setoranId);
+
     const updated: SetoranToko = {
       ...target,
       status: 'SUDAH SETOR',
       nominalDiterima: payload.nominalDiterima,
       selisih: payload.selisih,
       fotoBuktiUrl: payload.fotoBuktiUrl,
+      fotoUploadedAt: nowIso,
+      fotoDihapusOtomatis: false,
+      fotoDihapusPada: undefined,
       catatanKonfirmasi: payload.catatanKonfirmasi,
       diterimaOleh,
       tanggalSetor: payload.tanggalSetor,
       jamSetor: payload.jamSetor,
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
     };
 
     setSetoranTokoList((prev) => {
@@ -1306,36 +1396,82 @@ export default function App() {
     return updatedTarget;
   };
 
-  // Absensi Handlers
+  // Absensi Handlers (deduplicated per karyawan + tanggal to prevent duplicate Firestore docs)
   const handleAddAbsensi = (newAbsen: Absensi) => {
+    const empId = newAbsen.karyawanId || newAbsen.karyawan_id || '';
+    const canonicalBranch = getBranchName(newAbsen.cabang_id || newAbsen.cabang, dataCabangList) || newAbsen.cabang;
+    const canonicalBranchId =
+      newAbsen.cabang_id || getBranchId(canonicalBranch, dataCabangList) || canonicalBranch;
+
+    const existingMatches = absensiList.filter(
+      (a) =>
+        a.id === newAbsen.id ||
+        (Boolean(empId) &&
+          (a.karyawanId === empId || a.karyawan_id === empId) &&
+          a.tanggal === newAbsen.tanggal)
+    );
+
+    const primaryExisting =
+      existingMatches.find((a) => a.id === newAbsen.id) || existingMatches[0];
+    const resolvedId = primaryExisting?.id || newAbsen.id;
+
+    const normalizedAbsen: Absensi = {
+      ...newAbsen,
+      id: resolvedId,
+      cabang: canonicalBranch,
+      cabang_id: canonicalBranchId,
+      karyawanId: empId,
+      karyawan_id: empId,
+    };
+
+    const staleIdsToDelete = existingMatches
+      .map((a) => a.id)
+      .filter((id) => id && id !== resolvedId);
+
     setAbsensiList((prev) => {
-      const idx = prev.findIndex(
-        (a) => a.id === newAbsen.id || (a.karyawanId === newAbsen.karyawanId && a.tanggal === newAbsen.tanggal)
+      const filtered = prev.filter(
+        (a) =>
+          a.id !== resolvedId &&
+          !staleIdsToDelete.includes(a.id) &&
+          !(
+            Boolean(empId) &&
+            (a.karyawanId === empId || a.karyawan_id === empId) &&
+            a.tanggal === newAbsen.tanggal
+          )
       );
-      if (idx >= 0) {
-        const next = [...prev];
-        next[idx] = newAbsen;
-        return next;
-      }
-      return [...prev, newAbsen];
+      const next = [...filtered, normalizedAbsen];
+      saveToStorage(STORAGE_KEYS.ABSENSI, next);
+      return next;
     });
-    firestoreSaveAbsensi(newAbsen);
+
+    staleIdsToDelete.forEach((staleId) => {
+      firestoreDeleteAbsensi(staleId);
+    });
+    firestoreSaveAbsensi(normalizedAbsen);
   };
 
   const handleDeleteAbsensi = (absenId: string) => {
-    setAbsensiList((prev) => prev.filter((a) => a.id !== absenId));
+    setAbsensiList((prev) => {
+      const next = prev.filter((a) => a.id !== absenId);
+      saveToStorage(STORAGE_KEYS.ABSENSI, next);
+      return next;
+    });
     firestoreDeleteAbsensi(absenId);
   };
 
   const handleAbsenPulang = (absenId: string, jamPulang: string, durasi: string) => {
-    const target = absensiList.find((a) => a.id === absenId);
-    if (target) {
-      const updated = { ...target, jamPulang, durasi };
-      setAbsensiList((prev) =>
-        prev.map((a) => (a.id === absenId ? updated : a))
-      );
+    const existing = absensiList.find((a) => a.id === absenId);
+    if (existing) {
+      const updated = { ...existing, jamPulang, durasi };
       firestoreSaveAbsensi(updated);
     }
+    setAbsensiList((prev) => {
+      const next = prev.map((a) =>
+        a.id === absenId ? { ...a, jamPulang, durasi } : a
+      );
+      saveToStorage(STORAGE_KEYS.ABSENSI, next);
+      return next;
+    });
   };
 
   // Toko State Handlers
@@ -1343,20 +1479,43 @@ export default function App() {
     cabang: Exclude<Cabang, 'DC PUSAT'>,
     newState: any
   ) => {
-    const current = tokoState[cabang] || { status: 'Belum Buka' };
+    const canonicalCabang = (getBranchName(cabang, dataCabangList) || cabang) as Exclude<Cabang, 'DC PUSAT'>;
+    const current =
+      getTokoStateForBranch(tokoState, canonicalCabang, dataCabangList) || {
+        status: 'Belum Buka' as const,
+      };
     const updated = {
       ...current,
       ...newState,
     };
-    setTokoState((prev) => ({
-      ...prev,
-      [cabang]: updated,
-    }));
-    firestoreSaveStatusToko(cabang, updated);
+
+    setTokoState((prev) => {
+      const prevCurrent =
+        getTokoStateForBranch(prev, canonicalCabang, dataCabangList) || {
+          status: 'Belum Buka' as const,
+        };
+      const merged = {
+        ...prevCurrent,
+        ...newState,
+      };
+      const next = {
+        ...prev,
+        [canonicalCabang]: merged,
+      };
+      saveToStorage(STORAGE_KEYS.TOKO_STATE, next);
+      return next;
+    });
+
+    firestoreSaveStatusToko(canonicalCabang, updated);
   };
 
   const handleAddLaporanHarian = (lap: LaporanHarian) => {
-    setLaporanHarianList((prev) => [...prev, lap]);
+    setLaporanHarianList((prev) => {
+      const filtered = prev.filter((item) => item.id !== lap.id);
+      const next = [...filtered, lap];
+      saveToStorage(STORAGE_KEYS.LAPORAN_HARIAN, next);
+      return next;
+    });
     firestoreSaveLaporanHarian(lap);
   };
 
@@ -2059,6 +2218,10 @@ export default function App() {
             onAddAuditLog={handleAddAuditLog}
             pengeluaranList={pengeluaranList}
             onOpenPrintModal={openPrintModal}
+            ownerPhone={
+              karyawanList.find((k) => isOwnerRole(k.jabatan) && k.status === 'Aktif')?.hp ||
+              karyawanList.find((k) => isOwnerRole(k.jabatan))?.hp
+            }
             dataCabangList={dataCabangList}
             appSettings={appSettings}
           />

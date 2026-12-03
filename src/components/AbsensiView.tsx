@@ -31,7 +31,7 @@ import {
 } from 'lucide-react';
 import { Karyawan, Absensi, DataCabang, PengaturanOff, GajiKaryawanSetting, SlipGajiData, AppSettings } from '../types';
 import { getTodayStr, getNowTimeStr, formatRupiah, STORAGE_KEYS, loadFromStorage, saveToStorage } from '../utils/storage';
-import { getBranchName, getStoreBranchNames } from '../utils/branchHelper';
+import { getBranchName, getBranchId, getStoreBranchNames, isSameBranch } from '../utils/branchHelper';
 import { BottomSheetPicker, BottomSheetPickerTrigger } from './BottomSheetPicker';
 import { firestoreSavePengaturanGaji, firestoreSavePengaturanGajiBatch } from '../services/firestoreSync';
 
@@ -277,16 +277,8 @@ export const AbsensiView: React.FC<AbsensiViewProps> = ({
       'DC PUSAT';
     setSelectedCabangForGaji(initialBranch);
 
-    const targetBranch = dataCabangList.find(
-      (b) => b.nama === initialBranch || b.id === initialBranch || b.branchId === initialBranch
-    );
-    const branchKey = targetBranch?.branchId || targetBranch?.id || initialBranch;
-    const branchEmployees = karyawanList.filter(
-      (k) =>
-        k.cabang === initialBranch ||
-        k.cabang_id === branchKey ||
-        k.branchId === branchKey ||
-        (targetBranch && k.cabang_id === targetBranch.id)
+    const branchEmployees = karyawanList.filter((k) =>
+      isSameBranch(k.cabang_id || k.branchId || k.cabang, initialBranch, dataCabangList)
     );
 
     const firstSetting = branchEmployees[0] ? getEmpGajiSetting(branchEmployees[0].id) : null;
@@ -308,16 +300,8 @@ export const AbsensiView: React.FC<AbsensiViewProps> = ({
 
   const handleSelectCabangChange = (cabangNama: string) => {
     setSelectedCabangForGaji(cabangNama);
-    const targetBranch = dataCabangList.find(
-      (b) => b.nama === cabangNama || b.id === cabangNama || b.branchId === cabangNama
-    );
-    const branchKey = targetBranch?.branchId || targetBranch?.id || cabangNama;
-    const branchEmployees = karyawanList.filter(
-      (k) =>
-        k.cabang === cabangNama ||
-        k.cabang_id === branchKey ||
-        k.branchId === branchKey ||
-        (targetBranch && k.cabang_id === targetBranch.id)
+    const branchEmployees = karyawanList.filter((k) =>
+      isSameBranch(k.cabang_id || k.branchId || k.cabang, cabangNama, dataCabangList)
     );
 
     const firstSetting = branchEmployees[0] ? getEmpGajiSetting(branchEmployees[0].id) : null;
@@ -333,20 +317,8 @@ export const AbsensiView: React.FC<AbsensiViewProps> = ({
     e.preventDefault();
     if (!selectedCabangForGaji) return;
 
-    const targetBranch = dataCabangList.find(
-      (b) =>
-        b.nama === selectedCabangForGaji ||
-        b.id === selectedCabangForGaji ||
-        b.branchId === selectedCabangForGaji
-    );
-    const branchKey = targetBranch?.branchId || targetBranch?.id || selectedCabangForGaji;
-
-    const branchEmployees = karyawanList.filter(
-      (k) =>
-        k.cabang === selectedCabangForGaji ||
-        k.cabang_id === branchKey ||
-        k.branchId === branchKey ||
-        (targetBranch && k.cabang_id === targetBranch.id)
+    const branchEmployees = karyawanList.filter((k) =>
+      isSameBranch(k.cabang_id || k.branchId || k.cabang, selectedCabangForGaji, dataCabangList)
     );
 
     if (branchEmployees.length === 0) {
@@ -473,18 +445,33 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
   // Modal State for Deleting / Canceling Attendance (replaces confirm() browser)
   const [deletingAbsenTarget, setDeletingAbsenTarget] = useState<Absensi | null>(null);
 
-  // Check today's record for logged-in user
-  const myTodayAbsen = absensiList.find(
-    (a) => a.karyawanId === currentUser.id && a.tanggal === today
+  // Check today's record for logged-in user (supports both karyawanId & karyawan_id, prefers work/Off records)
+  const myTodayMatches = absensiList.filter(
+    (a) =>
+      (a.karyawanId === currentUser.id || a.karyawan_id === currentUser.id) &&
+      a.tanggal === today
   );
+  const myTodayAbsen =
+    myTodayMatches.find((a) => a.status === 'Tepat Waktu' || a.status === 'Terlambat') ||
+    myTodayMatches.find((a) => a.status === 'Off') ||
+    myTodayMatches[0];
 
-  // Calculate duration between HH:mm:ss and HH:mm:ss
+  // Calculate duration between HH:mm:ss and HH:mm:ss safely without NaN
   const calculateDuration = (start: string, end: string): string => {
     try {
-      const [sh, sm, ss] = start.split(':').map(Number);
-      const [eh, em, es] = end.split(':').map(Number);
-      const startSec = sh * 3600 + sm * 60 + (ss || 0);
-      const endSec = eh * 3600 + em * 60 + (es || 0);
+      if (!start || !end || start === '-' || end === '-') return '-';
+      const [sh, sm, ss = 0] = start.split(':').map(Number);
+      const [eh, em, es = 0] = end.split(':').map(Number);
+      if (
+        !Number.isFinite(sh) ||
+        !Number.isFinite(sm) ||
+        !Number.isFinite(eh) ||
+        !Number.isFinite(em)
+      ) {
+        return '-';
+      }
+      const startSec = sh * 3600 + sm * 60 + (Number.isFinite(ss) ? ss : 0);
+      const endSec = eh * 3600 + em * 60 + (Number.isFinite(es) ? es : 0);
       const diffSec = Math.max(0, endSec - startSec);
       const hours = Math.floor(diffSec / 3600);
       const mins = Math.floor((diffSec % 3600) / 60);
@@ -510,16 +497,27 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
     const [hh, mm] = jamMasuk.split(':').map(Number);
     const isLate = hh > 8 || (hh === 8 && mm > 0);
     const status: Absensi['status'] = isLate ? 'Terlambat' : 'Tepat Waktu';
+    const resolvedBranchName = currentBranchName || currentUser.cabang;
+    const resolvedBranchId =
+      getBranchId(resolvedBranchName, dataCabangList) ||
+      currentUser.branchId ||
+      currentUser.cabang_id ||
+      resolvedBranchName;
 
     const newAbsen: Absensi = {
-      id: 'abs-' + Date.now(),
+      id: myTodayAbsen?.id || 'abs-' + Date.now(),
       tanggal: today,
-      cabang: currentBranchName || currentUser.cabang,
+      cabang: resolvedBranchName,
+      cabang_id: resolvedBranchId,
       karyawanId: currentUser.id,
+      karyawan_id: currentUser.id,
       nama: currentUser.nama,
+      nik: currentUser.nik || '',
       jabatan: currentUser.jabatan,
       kasirBertugas: currentUser.nama,
       jamMasuk,
+      jamPulang: '-',
+      durasi: '-',
       status,
       keterangan: isLate
         ? 'Masuk melewati batas jam 08:00'
@@ -576,12 +574,28 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
         ? 'Hari Libur Toko / Nasional'
         : `${selectedJenis}: ${alasanIzinSakit.trim()}`;
 
+    const resolvedBranchName = currentBranchName || currentUser.cabang;
+    const resolvedBranchId =
+      getBranchId(resolvedBranchName, dataCabangList) ||
+      currentUser.branchId ||
+      currentUser.cabang_id ||
+      resolvedBranchName;
+
+    const existingOnSelectedDate = absensiList.find(
+      (a) =>
+        (a.karyawanId === currentUser.id || a.karyawan_id === currentUser.id) &&
+        a.tanggal === selectedTanggal
+    );
+
     const newAbsen: Absensi = {
-      id: 'abs-' + Date.now() + '-' + currentUser.id.slice(-4),
+      id: existingOnSelectedDate?.id || ('abs-' + Date.now() + '-' + currentUser.id.slice(-4)),
       tanggal: selectedTanggal,
-      cabang: currentUser.cabang,
+      cabang: resolvedBranchName,
+      cabang_id: resolvedBranchId,
       karyawanId: currentUser.id,
+      karyawan_id: currentUser.id,
       nama: currentUser.nama,
+      nik: currentUser.nik || '',
       jabatan: currentUser.jabatan,
       kasirBertugas: currentUser.nama,
       jamMasuk: '-',
@@ -639,16 +653,21 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
     }
   };
 
-  // Helper mendapatkan Pengaturan OFF cabang dari state pengaturanOffList (Dinamis dari Firestore/Storage)
+  // Helper mendapatkan Pengaturan OFF cabang dari state pengaturanOffList (case-insensitive & branchId-safe)
   const getBranchPengaturanOff = (cabangId: string, cabangNama: string): PengaturanOff => {
+    const canonicalName = getBranchName(cabangId || cabangNama, dataCabangList) || cabangNama;
+    const canonicalId = getBranchId(canonicalName, dataCabangList) || cabangId;
     const found = (pengaturanOffList || []).find(
-      (p) => p.cabangId === cabangId || p.cabangId === cabangNama || p.cabangNama === cabangNama
+      (p) =>
+        (p.cabangId && canonicalId && p.cabangId.toLowerCase() === canonicalId.toLowerCase()) ||
+        (p.cabangId && cabangId && p.cabangId.toLowerCase() === cabangId.toLowerCase()) ||
+        isSameBranch(p.cabangNama || p.cabangId, canonicalName, dataCabangList)
     );
     if (found) return found;
     return {
-      id: 'poff-' + cabangId,
-      cabangId,
-      cabangNama,
+      id: 'poff-' + canonicalId,
+      cabangId: canonicalId,
+      cabangNama: canonicalName,
       senin: 1,
       selasa: 1,
       rabu: 1,
@@ -791,8 +810,14 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
     }
 
     // Validate branch daily OFF quota before adding date
-    const empBranchName = getBranchName(calendarOffEmp.cabang, dataCabangList) || calendarOffEmp.cabang;
-    const branchKey = calendarOffEmp.branchId || calendarOffEmp.cabang_id || empBranchName;
+    const empBranchName =
+      getBranchName(calendarOffEmp.cabang_id || calendarOffEmp.branchId || calendarOffEmp.cabang, dataCabangList) ||
+      calendarOffEmp.cabang;
+    const branchKey =
+      getBranchId(empBranchName, dataCabangList) ||
+      calendarOffEmp.branchId ||
+      calendarOffEmp.cabang_id ||
+      empBranchName;
     const branchSetting = getBranchPengaturanOff(branchKey, empBranchName);
     const dayKey = getHariFromDate(dateStr);
     const maxQuota = branchSetting[dayKey] ?? 0;
@@ -803,9 +828,8 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
     }
 
     const otherOffCount = absensiList.filter((a) => {
-      const aBranch = getBranchName(a.cabang_id || a.cabang, dataCabangList) || a.cabang;
       return (
-        (aBranch === empBranchName || a.cabang_id === branchKey || a.cabang === calendarOffEmp.cabang) &&
+        isSameBranch(a.cabang_id || a.cabang, empBranchName, dataCabangList) &&
         a.tanggal === dateStr &&
         a.status === 'Off' &&
         a.karyawanId !== calendarOffEmp.id &&
@@ -828,24 +852,29 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
     const toAdd = calendarSelectedDates.filter((d) => !calendarInitialDates.includes(d));
     const toRemove = calendarInitialDates.filter((d) => !calendarSelectedDates.includes(d));
 
-    // Delete unchecked OFF records
+    // Delete all unchecked OFF records (handles any duplicate entries safely)
     if (onDeleteAbsensi) {
       toRemove.forEach((dateStr) => {
-        const rec = absensiList.find(
-          (a) =>
-            (a.karyawanId === calendarOffEmp.id || a.karyawan_id === calendarOffEmp.id) &&
-            a.tanggal === dateStr &&
-            a.status === 'Off'
-        );
-        if (rec) {
-          onDeleteAbsensi(rec.id);
-        }
+        absensiList
+          .filter(
+            (a) =>
+              (a.karyawanId === calendarOffEmp.id || a.karyawan_id === calendarOffEmp.id) &&
+              a.tanggal === dateStr &&
+              a.status === 'Off'
+          )
+          .forEach((rec) => onDeleteAbsensi(rec.id));
       });
     }
 
     // Create new OFF records
-    const empBranchName = getBranchName(calendarOffEmp.cabang, dataCabangList) || calendarOffEmp.cabang;
-    const empBranchKey = calendarOffEmp.branchId || calendarOffEmp.cabang_id || empBranchName;
+    const empBranchName =
+      getBranchName(calendarOffEmp.cabang_id || calendarOffEmp.branchId || calendarOffEmp.cabang, dataCabangList) ||
+      calendarOffEmp.cabang;
+    const empBranchKey =
+      getBranchId(empBranchName, dataCabangList) ||
+      calendarOffEmp.branchId ||
+      calendarOffEmp.cabang_id ||
+      empBranchName;
     toAdd.forEach((dateStr, idx) => {
       const existingRecord = absensiList.find(
         (a) => (a.karyawanId === calendarOffEmp.id || a.karyawan_id === calendarOffEmp.id) && a.tanggal === dateStr
@@ -940,16 +969,24 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
       return;
     }
 
+    const empBranchName =
+      getBranchName(targetKaryawan.cabang_id || targetKaryawan.branchId || targetKaryawan.cabang, dataCabangList) ||
+      targetKaryawan.cabang;
+    const branchKey =
+      getBranchId(empBranchName, dataCabangList) ||
+      targetKaryawan.branchId ||
+      targetKaryawan.cabang_id ||
+      empBranchName;
+
     // Validasi kuota OFF jika tipe adalah 'Off'
     if (scheduleJenis === 'Off') {
-      const branchKey = targetKaryawan.branchId || targetKaryawan.cabang_id || targetKaryawan.cabang;
-      const branchSetting = getBranchPengaturanOff(branchKey, targetKaryawan.cabang);
+      const branchSetting = getBranchPengaturanOff(branchKey, empBranchName);
       const dayKey = getHariFromDate(scheduleTanggal);
       const maxQuota = branchSetting[dayKey] ?? 0;
 
       if (maxQuota === 0) {
         setScheduleModalError(
-          `Cabang ${targetKaryawan.cabang} pada hari ${dayKey.toUpperCase()} diatur 0 (Full Team - Tidak ada OFF). Karyawan tidak dapat dijadwalkan OFF pada hari ini!`
+          `Cabang ${empBranchName} pada hari ${dayKey.toUpperCase()} diatur 0 (Full Team - Tidak ada OFF). Karyawan tidak dapat dijadwalkan OFF pada hari ini!`
         );
         return;
       }
@@ -957,22 +994,23 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
       // Hitung jumlah karyawan yang sudah dijadwalkan OFF pada tanggal tersebut di cabang ini
       const currentOffCount = absensiList.filter(
         (a) =>
-          (a.cabang === targetKaryawan.cabang || a.cabang_id === branchKey) &&
+          isSameBranch(a.cabang_id || a.cabang, empBranchName, dataCabangList) &&
           a.tanggal === scheduleTanggal &&
           a.status === 'Off' &&
-          a.karyawanId !== targetKaryawan.id
+          a.karyawanId !== targetKaryawan.id &&
+          a.karyawan_id !== targetKaryawan.id
       ).length;
 
       if (currentOffCount >= maxQuota) {
         setScheduleModalError(
-          `Kuota OFF cabang ${targetKaryawan.cabang} pada ${scheduleTanggal} (${dayKey.toUpperCase()}) sudah penuh! Maksimal ${maxQuota} orang per hari, saat ini sudah ada ${currentOffCount} orang.`
+          `Kuota OFF cabang ${empBranchName} pada ${scheduleTanggal} (${dayKey.toUpperCase()}) sudah penuh! Maksimal ${maxQuota} orang per hari, saat ini sudah ada ${currentOffCount} orang.`
         );
         return;
       }
     }
 
     const existingRecord = absensiList.find(
-      (a) => a.karyawanId === targetKaryawan.id && a.tanggal === scheduleTanggal
+      (a) => (a.karyawanId === targetKaryawan.id || a.karyawan_id === targetKaryawan.id) && a.tanggal === scheduleTanggal
     );
 
     const defaultKeterangan =
@@ -983,8 +1021,8 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
     const scheduledAbsen: Absensi = {
       id: existingRecord ? existingRecord.id : 'abs-' + Date.now() + '-' + targetKaryawan.id.slice(-4),
       tanggal: scheduleTanggal,
-      cabang: targetKaryawan.cabang,
-      cabang_id: targetKaryawan.branchId || targetKaryawan.cabang_id || targetKaryawan.cabang,
+      cabang: empBranchName,
+      cabang_id: branchKey,
       karyawanId: targetKaryawan.id,
       karyawan_id: targetKaryawan.id,
       nama: targetKaryawan.nama,
@@ -1573,7 +1611,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
                         </span>
                       </td>
                       <td className="py-3 px-3 font-bold text-orange-700 whitespace-nowrap">
-                        {a.cabang}
+                        {getBranchName(a.cabang_id || a.cabang, dataCabangList) || a.cabang}
                       </td>
                       <td className="py-3 px-3 font-semibold text-slate-700 whitespace-nowrap">
                         {a.jamMasuk}
@@ -1673,8 +1711,14 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
               b.branchId === effectiveJadwalOffCabang
           );
 
+    const weekDateSet = new Set(weekDays.map((d) => d.dateStr));
     const visibleEmployees = karyawanList
       .filter((k) => {
+        const hasWeekRecord = absensiList.some(
+          (a) => (a.karyawanId === k.id || a.karyawan_id === k.id) && weekDateSet.has(a.tanggal)
+        );
+        if (k.status === 'Nonaktif' && !hasWeekRecord) return false;
+
         const empBranchName = getBranchName(k.cabang_id || k.branchId || k.cabang, dataCabangList) || k.cabang || '';
         if (!isDcPusatOrOwner) {
           return isMyOwnBranch(k.cabang, k.cabang_id || k.branchId);
@@ -1687,16 +1731,11 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
 
         if (!matchSearchCabang) return false;
         if (effectiveJadwalOffCabang === 'Semua') return true;
-        if (!selectedBranchObj) return empBranchName === effectiveJadwalOffCabang || k.cabang === effectiveJadwalOffCabang;
+        if (!selectedBranchObj) {
+          return isSameBranch(k.cabang_id || k.branchId || k.cabang, effectiveJadwalOffCabang, dataCabangList);
+        }
 
-        const bKey = selectedBranchObj.branchId || selectedBranchObj.id;
-        return (
-          k.cabang_id === bKey ||
-          k.branchId === bKey ||
-          k.cabang_id === selectedBranchObj.id ||
-          k.cabang === selectedBranchObj.nama ||
-          empBranchName === selectedBranchObj.nama
-        );
+        return isSameBranch(k.cabang_id || k.branchId || k.cabang, selectedBranchObj.nama, dataCabangList);
       })
       .sort((a, b) => (a.nama || '').localeCompare(b.nama || ''));
 
@@ -1991,7 +2030,20 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
 
             <button
               type="button"
-              onClick={() => onOpenPrintModal('absen', filteredAbsensi)}
+              onClick={() => {
+                const targetMonth = laporanBulan || today.substring(0, 7);
+                const monthlyAbsensiForPrint = absensiList.filter((a) => {
+                  if (!a.tanggal || !a.tanggal.startsWith(targetMonth)) return false;
+                  const matchBranch =
+                    laporanCabangFilter === 'Semua' ||
+                    isSameBranch(a.cabang_id || a.cabang, laporanCabangFilter, dataCabangList);
+                  const matchName =
+                    !laporanSearchNama.trim() ||
+                    (a.nama || '').toLowerCase().includes(laporanSearchNama.toLowerCase().trim());
+                  return matchBranch && matchName;
+                });
+                onOpenPrintModal('absen', monthlyAbsensiForPrint);
+              }}
               className="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-sm transition cursor-pointer"
             >
               <Printer className="w-4 h-4" />
@@ -2184,7 +2236,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
                             </div>
                           </td>
                           <td className="p-2 text-slate-600 font-semibold truncate max-w-[110px]">
-                            {emp.cabang}
+                            {getBranchName(emp.cabang_id || emp.branchId || emp.cabang, dataCabangList) || emp.cabang}
                           </td>
 
                           {/* Daily Attendance Columns (1 .. daysInMonth) */}
@@ -2681,7 +2733,10 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
                       ? `[${selEmp.cabang}] ${selEmp.nama} (${selEmp.jabatan})`
                       : '';
                     const filteredEmps = karyawanList.filter(
-                      (k) => scheduleFilterCabang === 'Semua' || k.cabang === scheduleFilterCabang
+                      (k) =>
+                        k.status !== 'Nonaktif' &&
+                        (scheduleFilterCabang === 'Semua' ||
+                          isSameBranch(k.cabang_id || k.branchId || k.cabang, scheduleFilterCabang, dataCabangList))
                     );
 
                     return (
@@ -3464,8 +3519,14 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
         const daysInMonth = new Date(yr, mo, 0).getDate();
         const startOffset = (firstDayOfMonth.getDay() + 6) % 7; // Mon=0..Sun=6
         const monthLabel = firstDayOfMonth.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
-        const empBranchName = getBranchName(calendarOffEmp.cabang, dataCabangList) || calendarOffEmp.cabang;
-        const empBranchKey = calendarOffEmp.branchId || calendarOffEmp.cabang_id || empBranchName;
+        const empBranchName =
+          getBranchName(calendarOffEmp.cabang_id || calendarOffEmp.branchId || calendarOffEmp.cabang, dataCabangList) ||
+          calendarOffEmp.cabang;
+        const empBranchKey =
+          getBranchId(empBranchName, dataCabangList) ||
+          calendarOffEmp.branchId ||
+          calendarOffEmp.cabang_id ||
+          empBranchName;
         const branchSetting = getBranchPengaturanOff(empBranchKey, empBranchName);
 
         const shiftMonth = (delta: number) => {
@@ -3553,9 +3614,8 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
                       const maxQuota = branchSetting[dayKey] ?? 0;
 
                       const otherOffCount = absensiList.filter((a) => {
-                        const aBranch = getBranchName(a.cabang_id || a.cabang, dataCabangList) || a.cabang;
                         return (
-                          (aBranch === empBranchName || a.cabang_id === empBranchKey || a.cabang === calendarOffEmp.cabang) &&
+                          isSameBranch(a.cabang_id || a.cabang, empBranchName, dataCabangList) &&
                           a.tanggal === dateStr &&
                           a.status === 'Off' &&
                           a.karyawanId !== calendarOffEmp.id &&
