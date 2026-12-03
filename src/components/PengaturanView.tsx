@@ -22,7 +22,9 @@ import {
   Truck,
   Smartphone,
   Sparkles,
+  Download,
 } from 'lucide-react';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 import {
   Karyawan,
   DataCabang,
@@ -110,8 +112,11 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
   const [isUploadingManifestIcon, setIsUploadingManifestIcon] = useState(false);
   const [isSavingManifest, setIsSavingManifest] = useState(false);
   const [manifestUploadInfo, setManifestUploadInfo] = useState<string>('');
+  const [manifestJustSaved, setManifestJustSaved] = useState(false);
+  const [showReinstallModal, setShowReinstallModal] = useState(false);
   const [rasterizedPresetMap, setRasterizedPresetMap] = useState<Record<string, string>>({});
   const manifestFileInputRef = useRef<HTMLInputElement | null>(null);
+  const { isInstallable, isIOS, install: triggerPwaInstall } = usePWAInstall();
 
   useEffect(() => {
     let cancelled = false;
@@ -427,12 +432,10 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
 
     setIsSavingManifest(true);
     setStatusMessage(null);
+    setManifestJustSaved(false);
     try {
       let iconUrlToSave = draftManifestIconUrl || DEFAULT_MANIFEST_SETTINGS.iconUrl;
-      if (
-        iconUrlToSave !== DEFAULT_MANIFEST_SETTINGS.iconUrl &&
-        iconUrlToSave.startsWith('data:image/svg+xml')
-      ) {
+      if (iconUrlToSave.startsWith('data:image/svg+xml')) {
         const pngIcon = await rasterizeSvgDataUrlToPng(iconUrlToSave, 512);
         if (pngIcon) {
           iconUrlToSave = pngIcon;
@@ -445,8 +448,9 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
         themeColor: cleanHex,
         updatedAt: new Date().toISOString(),
       });
+      setManifestJustSaved(true);
       const msg =
-        'Berhasil disimpan. Semua HP kasir akan ikut berubah. Untuk ubah icon di Layar Utama HP, hapus aplikasi lama lalu Install lagi.';
+        'Berhasil disimpan. Semua HP kasir akan ikut berubah. Untuk ubah icon di Layar Utama HP, hapus aplikasi lama lalu klik tombol "Install Ulang".';
       setStatusMessage({ type: 'success', text: msg });
       showSuccessToast('Setting Manifest Disimpan', msg);
     } catch (err: any) {
@@ -457,6 +461,20 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
     } finally {
       setIsSavingManifest(false);
     }
+  };
+
+  const handleReinstallClick = async () => {
+    if (isInstallable) {
+      const accepted = await triggerPwaInstall();
+      if (accepted) {
+        showSuccessToast(
+          'Install Ulang Berhasil',
+          `Aplikasi "${safeManifestName}" sedang dipasang ke Layar Utama HP dengan icon baru.`
+        );
+        return;
+      }
+    }
+    setShowReinstallModal(true);
   };
 
   const activePreset = getThemePreset(appSettings.temaWarna);
@@ -886,28 +904,70 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
             </div>
           </div>
 
-          {/* Simpan Button */}
-          <div className="pt-5 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
-            <div className="text-[11px] text-slate-500 dark:text-slate-400">
-              Disimpan ke Firebase <strong>settings / manifest</strong> agar langsung sinkron ke semua HP kasir.
+          {/* Simpan & Install Ulang Button */}
+          <div className="pt-5 border-t border-slate-100 dark:border-slate-800 space-y-4">
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                Disimpan ke Firebase <strong>settings / manifest</strong> &amp; langsung memperbarui Dynamic Manifest Blob URL.
+              </div>
+              <div className="w-full sm:w-auto flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                {manifestJustSaved && (
+                  <button
+                    type="button"
+                    onClick={() => void handleReinstallClick()}
+                    className="w-full sm:w-auto px-5 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-2xl shadow-lg flex items-center justify-center gap-2 cursor-pointer transition active:scale-95 text-xs"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Install Ulang</span>
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={isSavingManifest || isUploadingManifestIcon}
+                  className="w-full sm:w-auto px-6 py-3 brand-gradient hover:opacity-95 disabled:opacity-60 text-white font-extrabold rounded-2xl shadow-lg flex items-center justify-center gap-2 cursor-pointer transition active:scale-95 text-xs"
+                >
+                  {isSavingManifest ? (
+                    <>
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                      <span>Menyimpan Manifest...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Save className="w-4 h-4" />
+                      <span>Simpan Setting Manifest</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
-            <button
-              type="submit"
-              disabled={isSavingManifest || isUploadingManifestIcon}
-              className="w-full sm:w-auto px-6 py-3 brand-gradient hover:opacity-95 disabled:opacity-60 text-white font-extrabold rounded-2xl shadow-lg flex items-center justify-center gap-2 cursor-pointer transition active:scale-95 text-xs"
-            >
-              {isSavingManifest ? (
-                <>
-                  <RefreshCw className="w-4 h-4 animate-spin" />
-                  <span>Menyimpan Manifest...</span>
-                </>
-              ) : (
-                <>
-                  <Save className="w-4 h-4" />
-                  <span>Simpan Setting Manifest</span>
-                </>
-              )}
-            </button>
+
+            {manifestJustSaved && (
+              <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <img
+                    src={draftManifestIconUrl || DEFAULT_MANIFEST_SETTINGS.iconUrl}
+                    alt={safeManifestName}
+                    className="w-11 h-11 rounded-xl object-cover border border-emerald-300 dark:border-emerald-700 bg-white shrink-0"
+                  />
+                  <div className="text-xs space-y-0.5">
+                    <div className="font-black text-emerald-900 dark:text-emerald-200">
+                      Manifest Siap Dipasang: {safeManifestName}
+                    </div>
+                    <p className="text-[11px] text-emerald-800 dark:text-emerald-300 leading-relaxed">
+                      Hapus icon aplikasi lama di Layar Utama HP Anda, lalu tekan <strong>Install Ulang</strong> untuk memasang icon &amp; nama baru.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleReinstallClick()}
+                  className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Install Ulang</span>
+                </button>
+              </div>
+            )}
           </div>
         </form>
       )}
@@ -1717,6 +1777,84 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
                     <span>Ya, Reset Data Demo</span>
                   </>
                 )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reinstall PWA Guide Modal */}
+      {showReinstallModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 dark:border-slate-700 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Download className="w-5 h-5 text-emerald-600" />
+                <span>Install Ulang Aplikasi</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowReinstallModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-3 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+              <img
+                src={draftManifestIconUrl || DEFAULT_MANIFEST_SETTINGS.iconUrl}
+                alt={safeManifestName}
+                className="w-12 h-12 rounded-2xl object-cover bg-white border border-slate-200 shrink-0"
+              />
+              <div className="min-w-0">
+                <div className="text-xs font-black text-slate-900 dark:text-white truncate">
+                  {safeManifestName}
+                </div>
+                <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                  Tema: {safeManifestColor}
+                </div>
+              </div>
+            </div>
+
+            <ol className="text-xs text-slate-700 dark:text-slate-300 space-y-2 list-decimal list-inside leading-relaxed">
+              <li>
+                <strong>Hapus aplikasi lama</strong> dari Layar Utama HP terlebih dahulu (tekan &amp; tahan icon lama lalu pilih <strong>Hapus / Uninstall</strong>).
+              </li>
+              <li>
+                Buka kembali aplikasi ini di browser{' '}
+                <strong>{isIOS ? 'Safari' : 'Google Chrome'}</strong>.
+              </li>
+              <li>
+                {isIOS ? (
+                  <>
+                    Ketuk ikon <strong>Bagikan (Share)</strong> di Safari lalu pilih{' '}
+                    <strong>Tambahkan ke Layar Utama (Add to Home Screen)</strong>.
+                  </>
+                ) : (
+                  <>
+                    Ketuk menu titik tiga (<strong>⋮</strong>) di kanan atas Chrome lalu pilih{' '}
+                    <strong>Install aplikasi / Tambahkan ke Layar Utama</strong>.
+                  </>
+                )}
+              </li>
+            </ol>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowReinstallModal(false)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs rounded-xl cursor-pointer"
+              >
+                Tutup
+              </button>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Muat Ulang Halaman</span>
               </button>
             </div>
           </div>

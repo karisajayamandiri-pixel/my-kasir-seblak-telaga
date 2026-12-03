@@ -1314,7 +1314,10 @@ export async function firestoreSaveManifestSettings(settings: ManifestSettings):
       { merge: true }
     );
     if (typeof fetch !== 'undefined') {
-      void fetch('/api/manifest-refresh', { method: 'POST' }).catch(() => {});
+      await fetch('/api/manifest-refresh', {
+        method: 'POST',
+        signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(1000) : undefined,
+      }).catch(() => {});
     }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `${FIRESTORE_COLLECTIONS.SETTINGS}/manifest`);

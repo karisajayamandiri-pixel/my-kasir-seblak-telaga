@@ -318,11 +318,9 @@ export default function App() {
     syncDocumentBranding(appSettings);
   }, [appSettings]);
 
-  // Apply Dynamic PWA Manifest (HANYA mengubah <link rel="manifest"> untuk ikon & nama Layar Utama HP saat install)
+  // Apply Dynamic PWA Manifest (membuat Blob URL manifest dari Setting Manifest tanpa mengubah header dalam app)
   useEffect(() => {
-    if (manifestSettings.updatedAt) {
-      syncManifestSettingsToDocument(manifestSettings);
-    }
+    void syncManifestSettingsToDocument(manifestSettings);
   }, [manifestSettings]);
 
   // Realtime Firestore synchronization for all data (AUTO-SEED PERMANENTLY DISABLED)
@@ -887,7 +885,7 @@ export default function App() {
     const saved = await firestoreSaveManifestSettings(nextManifest);
     setManifestSettings(saved);
     saveToStorage(STORAGE_KEYS.MANIFEST_SETTINGS, saved);
-    syncManifestSettingsToDocument(saved);
+    await syncManifestSettingsToDocument(saved);
   };
 
   // Requirement 3: Permanent Audit Log Handler (anti-fraud, read-only)
