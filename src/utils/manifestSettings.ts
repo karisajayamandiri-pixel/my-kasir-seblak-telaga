@@ -121,9 +121,8 @@ export function isDefaultMerahManifestIcon(iconUrl?: string): boolean {
 }
 
 /**
- * Menjaga tag <link rel="manifest"> selalu mengarah ke /manifest.json
- * yang bersumber langsung dari Pengaturan > Setting Manifest (tanpa manifest ganda atau mutasi href dinamis),
- * sehingga Chrome dapat menginstal PWA secara valid & beforeinstallprompt aktif.
+ * Menjaga tag <link rel="manifest"> selalu mengarah ke API dinamis /api/manifest
+ * yang membaca langsung data terbaru Pengaturan > Setting Manifest di Firestore.
  */
 export function syncManifestSettingsToDocument(settings: ManifestSettings): void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
@@ -142,13 +141,16 @@ export function syncManifestSettingsToDocument(settings: ManifestSettings): void
   const appleTitle = document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-title"]');
   if (appleTitle) appleTitle.content = normalized.appName;
 
+  const versionQuery = normalized.updatedAt ? `&v=${encodeURIComponent(normalized.updatedAt)}` : '';
+  const dynamicIconHref = `/api/manifest-icon?size=192${versionQuery}`;
+
   const appleIconLink = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
-  if (appleIconLink && appleIconLink.getAttribute('href') !== '/apple-touch-icon.png') {
-    appleIconLink.setAttribute('href', '/apple-touch-icon.png');
+  if (appleIconLink && appleIconLink.getAttribute('href') !== dynamicIconHref) {
+    appleIconLink.setAttribute('href', dynamicIconHref);
   }
 
-  // 2. Pastikan <link rel="manifest"> selalu stabil mengarah ke /manifest.json
-  const targetHref = '/manifest.json';
+  // 2. Pastikan <link rel="manifest"> selalu menunjuk ke /api/manifest
+  const targetHref = '/api/manifest';
   let manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
   if (!manifestLink) {
     manifestLink = document.createElement('link');
