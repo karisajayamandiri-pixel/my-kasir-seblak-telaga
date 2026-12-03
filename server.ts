@@ -140,8 +140,8 @@ function buildManifestJson(settings: ManifestSettingsDoc) {
 
   if (isDefaultMerahPreset(settings.iconUrl)) {
     icons = [
-      { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-      { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: '/manifest-icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: '/manifest-icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
       { src: '/pwa-maskable-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
       { src: '/pwa-maskable-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
     ];
@@ -149,7 +149,7 @@ function buildManifestJson(settings: ManifestSettingsDoc) {
     icons = [
       { src: `/manifest-icon-192.png?v=${versionTag}`, sizes: '192x192', type: 'image/png', purpose: 'any' },
       { src: `/manifest-icon-512.png?v=${versionTag}`, sizes: '512x512', type: 'image/png', purpose: 'any' },
-      { src: `/manifest-icon-512.png?v=${versionTag}`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      { src: `/manifest-icon-maskable-512.png?v=${versionTag}`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
     ];
   }
 
@@ -180,8 +180,12 @@ function decodeDataUrl(dataUrl: string): Buffer | null {
     : Buffer.from(decodeURIComponent(payload), 'utf8');
 }
 
-async function resolveIconPngBuffer(settings: ManifestSettingsDoc, size: 192 | 512): Promise<Buffer | null> {
-  const cacheKey = `${settings.updatedAt}:${computeShortHash(settings.iconUrl)}:${size}`;
+async function resolveIconPngBuffer(
+  settings: ManifestSettingsDoc,
+  size: 192 | 512,
+  maskable = false
+): Promise<Buffer | null> {
+  const cacheKey = `${settings.updatedAt}:${computeShortHash(settings.iconUrl)}:${size}:${maskable ? 'm' : 'a'}`;
   const cached = iconPngCache.get(cacheKey);
   if (cached) return cached;
 
@@ -200,12 +204,32 @@ async function resolveIconPngBuffer(settings: ManifestSettingsDoc, size: 192 | 5
 
   if (!rawBuffer || rawBuffer.length === 0) return null;
 
-  const pngBuffer = await sharp(rawBuffer)
-    .resize(size, size, { fit: 'cover' })
-    .png()
-    .toBuffer();
+  let pngBuffer: Buffer;
+  if (maskable) {
+    const innerSize = Math.round(size * 0.8);
+    const inner = await sharp(rawBuffer)
+      .resize(innerSize, innerSize, { fit: 'contain' })
+      .png()
+      .toBuffer();
+    pngBuffer = await sharp({
+      create: {
+        width: size,
+        height: size,
+        channels: 4,
+        background: settings.themeColor || DEFAULT_MANIFEST_THEME_COLOR,
+      },
+    })
+      .composite([{ input: inner, gravity: 'center' }])
+      .png()
+      .toBuffer();
+  } else {
+    pngBuffer = await sharp(rawBuffer)
+      .resize(size, size, { fit: 'cover' })
+      .png()
+      .toBuffer();
+  }
 
-  if (iconPngCache.size > 20) {
+  if (iconPngCache.size > 30) {
     iconPngCache.clear();
   }
   iconPngCache.set(cacheKey, pngBuffer);
@@ -228,7 +252,14 @@ async function handleManifestIconRequest(req: Request, res: Response) {
   const forceRefresh = typeof req.query.v === 'string' && req.query.v.length > 0;
   const settings = await getLiveManifestSettings(forceRefresh);
   const size: 192 | 512 = req.path.includes('192') ? 192 : 512;
-  const fallbackFileName = size === 192 ? 'pwa-192x192.png' : 'pwa-512x512.png';
+  const isMaskable = req.path.includes('maskable');
+  const fallbackFileName = isMaskable
+    ? size === 192
+      ? 'pwa-maskable-192x192.png'
+      : 'pwa-maskable-512x512.png'
+    : size === 192
+    ? 'manifest-icon-192.png'
+    : 'manifest-icon-512.png';
 
   const sendFallbackFile = () => {
     const publicFile = path.join(__dirname, 'public', fallbackFileName);
@@ -249,7 +280,7 @@ async function handleManifestIconRequest(req: Request, res: Response) {
   }
 
   try {
-    const pngBuffer = await resolveIconPngBuffer(settings, size);
+    const pngBuffer = await resolveIconPngBuffer(settings, size, isMaskable);
     if (pngBuffer && pngBuffer.length > 0) {
       res.setHeader('Content-Type', 'image/png');
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
@@ -277,7 +308,13 @@ async function startServer() {
   // Dynamic Web App Manifest sourced directly from Firebase settings/manifest
   app.get(['/manifest.webmanifest', '/manifest.json'], handleManifestRequest);
   app.get(
-    ['/manifest-icon-192.png', '/manifest-icon-512.png', '/manifest-icon'],
+    [
+      '/manifest-icon-192.png',
+      '/manifest-icon-512.png',
+      '/manifest-icon-maskable-192.png',
+      '/manifest-icon-maskable-512.png',
+      '/manifest-icon',
+    ],
     handleManifestIconRequest
   );
 
