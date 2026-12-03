@@ -20,6 +20,8 @@ import {
   Save,
   Check,
   Truck,
+  Smartphone,
+  Sparkles,
 } from 'lucide-react';
 import {
   Karyawan,
@@ -30,11 +32,12 @@ import {
   PengeluaranToko,
   Absensi,
   AppSettings,
+  ManifestSettings,
   ThemeColorId,
   ThemeMode,
   OWNER_EMAIL,
 } from '../types';
-import { resetToDemoDataInFirestore } from '../services/firestoreSync';
+import { resetToDemoDataInFirestore, uploadManifestIcon } from '../services/firestoreSync';
 import { compressLogoImage } from '../utils/storage';
 import {
   DEFAULT_LOGO_URL,
@@ -42,6 +45,14 @@ import {
   THEME_COLOR_PRESETS,
   getThemePreset,
 } from '../utils/theme';
+import {
+  DEFAULT_MANIFEST_APP_NAME,
+  DEFAULT_MANIFEST_SETTINGS,
+  DEFAULT_MANIFEST_THEME_COLOR,
+  MANIFEST_ICON_PRESETS,
+  MANIFEST_THEME_COLOR_PRESETS,
+  isValidHexColor,
+} from '../utils/manifestSettings';
 
 interface PengaturanViewProps {
   currentUser: Karyawan;
@@ -54,6 +65,8 @@ interface PengaturanViewProps {
   absensiList: Absensi[];
   appSettings: AppSettings;
   onSaveAppSettings: (settings: AppSettings) => Promise<void> | void;
+  manifestSettings: ManifestSettings;
+  onSaveManifestSettings: (settings: ManifestSettings) => Promise<void>;
   onUpdateCabang?: (cabang: DataCabang) => void;
   onManualResetSuccess?: () => void;
   onOpenResetModal?: () => void;
@@ -67,6 +80,8 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
   transaksiList,
   appSettings,
   onSaveAppSettings,
+  manifestSettings,
+  onSaveManifestSettings,
   onUpdateCabang,
   onManualResetSuccess,
   onOpenResetModal,
@@ -74,6 +89,37 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
   const isOwner = (currentUser.jabatan || '').trim().toLowerCase() === 'owner';
   const effectiveEmail = currentUser.email || (isOwner ? OWNER_EMAIL : '');
   const isOwnerEmail = effectiveEmail.trim().toLowerCase() === OWNER_EMAIL.toLowerCase();
+
+  // Submenu navigation inside Pengaturan
+  const [activeSubTab, setActiveSubTab] = useState<'umum' | 'manifest'>('umum');
+
+  // Manifest draft state (synced with Firebase settings/manifest)
+  const [draftManifestName, setDraftManifestName] = useState<string>(
+    manifestSettings.appName || DEFAULT_MANIFEST_APP_NAME
+  );
+  const [draftManifestIconUrl, setDraftManifestIconUrl] = useState<string>(
+    manifestSettings.iconUrl || DEFAULT_MANIFEST_SETTINGS.iconUrl
+  );
+  const [draftManifestColor, setDraftManifestColor] = useState<string>(
+    manifestSettings.themeColor || DEFAULT_MANIFEST_THEME_COLOR
+  );
+  const [draftManifestColorInput, setDraftManifestColorInput] = useState<string>(
+    manifestSettings.themeColor || DEFAULT_MANIFEST_THEME_COLOR
+  );
+  const [isUploadingManifestIcon, setIsUploadingManifestIcon] = useState(false);
+  const [isSavingManifest, setIsSavingManifest] = useState(false);
+  const [manifestUploadInfo, setManifestUploadInfo] = useState<string>('');
+  const manifestFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const cleanName = manifestSettings.appName || DEFAULT_MANIFEST_APP_NAME;
+    const cleanIcon = manifestSettings.iconUrl || DEFAULT_MANIFEST_SETTINGS.iconUrl;
+    const cleanColor = manifestSettings.themeColor || DEFAULT_MANIFEST_THEME_COLOR;
+    setDraftManifestName(cleanName);
+    setDraftManifestIconUrl(cleanIcon);
+    setDraftManifestColor(cleanColor);
+    setDraftManifestColorInput(cleanColor);
+  }, [manifestSettings.appName, manifestSettings.iconUrl, manifestSettings.themeColor]);
 
   // Brand & Logo draft state
   const [draftNamaUsaha, setDraftNamaUsaha] = useState(appSettings.namaUsaha);
@@ -310,8 +356,83 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
     }
   };
 
+  const handleManifestIconFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setStatusMessage(null);
+    setManifestUploadInfo('');
+    setIsUploadingManifestIcon(true);
+    try {
+      const { url, source } = await uploadManifestIcon(file);
+      setDraftManifestIconUrl(url);
+      setManifestUploadInfo(
+        source === 'storage'
+          ? `Icon "${file.name}" berhasil diunggah ke Firebase Storage.`
+          : `Icon "${file.name}" berhasil dioptimalkan dan siap disimpan ke Firebase.`
+      );
+    } catch (err: any) {
+      setStatusMessage({
+        type: 'error',
+        text: err?.message || 'Gagal mengunggah icon aplikasi dari galeri.',
+      });
+    } finally {
+      setIsUploadingManifestIcon(false);
+      if (manifestFileInputRef.current) {
+        manifestFileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleSaveManifestForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = draftManifestName.trim();
+    if (!cleanName) {
+      setStatusMessage({
+        type: 'error',
+        text: 'Nama Aplikasi tidak boleh kosong!',
+      });
+      return;
+    }
+    const cleanHex = draftManifestColor.trim().toUpperCase();
+    if (!isValidHexColor(cleanHex)) {
+      setStatusMessage({
+        type: 'error',
+        text: 'Kode warna tema harus format HEX yang valid (contoh: #D92D20).',
+      });
+      return;
+    }
+
+    setIsSavingManifest(true);
+    setStatusMessage(null);
+    try {
+      await onSaveManifestSettings({
+        appName: cleanName,
+        iconUrl: draftManifestIconUrl || DEFAULT_MANIFEST_SETTINGS.iconUrl,
+        themeColor: cleanHex,
+        updatedAt: new Date().toISOString(),
+      });
+      const msg =
+        'Berhasil disimpan. Semua HP kasir akan ikut berubah. Untuk ubah icon di Layar Utama HP, hapus aplikasi lama lalu Install lagi.';
+      setStatusMessage({ type: 'success', text: msg });
+      showSuccessToast('Setting Manifest Disimpan', msg);
+    } catch (err: any) {
+      setStatusMessage({
+        type: 'error',
+        text: err?.message || 'Gagal menyimpan Setting Manifest ke Firebase.',
+      });
+    } finally {
+      setIsSavingManifest(false);
+    }
+  };
+
   const activePreset = getThemePreset(appSettings.temaWarna);
   const previewBrandName = draftNamaUsaha.trim() || appSettings.namaUsaha || DEFAULT_BUSINESS_NAME;
+  const activeManifestPreset = MANIFEST_ICON_PRESETS.find((p) => p.iconUrl === draftManifestIconUrl);
+  const safeManifestColor = isValidHexColor(draftManifestColor)
+    ? draftManifestColor.toUpperCase()
+    : DEFAULT_MANIFEST_THEME_COLOR;
+  const safeManifestName = draftManifestName.trim() || DEFAULT_MANIFEST_APP_NAME;
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12">
@@ -335,6 +456,41 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
             </p>
           </div>
         </div>
+      </div>
+
+      {/* Submenu Tabs: Pengaturan Umum | Setting Manifest */}
+      <div className="bg-white dark:bg-slate-900 p-2 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            setActiveSubTab('umum');
+            setStatusMessage(null);
+          }}
+          className={`flex-1 sm:flex-initial px-5 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition cursor-pointer ${
+            activeSubTab === 'umum'
+              ? 'brand-tab-active'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+          }`}
+        >
+          <Settings className="w-4 h-4" />
+          <span>Pengaturan Umum</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setActiveSubTab('manifest');
+            setStatusMessage(null);
+          }}
+          className={`flex-1 sm:flex-initial px-5 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition cursor-pointer ${
+            activeSubTab === 'manifest'
+              ? 'brand-tab-active'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+          }`}
+        >
+          <Smartphone className="w-4 h-4" />
+          <span>Setting Manifest</span>
+        </button>
       </div>
 
       {/* Notification Banner */}
@@ -364,6 +520,360 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
         </div>
       )}
 
+      {activeSubTab === 'manifest' && (
+        <form
+          onSubmit={handleSaveManifestForm}
+          className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-8"
+        >
+          {/* Header Submenu Setting Manifest */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-5">
+            <div>
+              <h3 className="font-black text-lg text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Smartphone className="w-5 h-5 text-red-600 dark:text-red-400" />
+                <span>Setting Manifest</span>
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                Atur Nama Aplikasi, Icon Aplikasi, dan Warna Tema aplikasi kasir. Perubahan disimpan ke Cloud Firebase dan otomatis diterapkan ke seluruh HP kasir lainnya.
+              </p>
+            </div>
+            {manifestSettings.updatedAt && (
+              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0">
+                Terakhir disinkron:{' '}
+                <span className="font-bold text-slate-700 dark:text-slate-200">
+                  {new Date(manifestSettings.updatedAt).toLocaleString('id-ID')}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* 1. NAMA APLIKASI */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="manifest-app-name"
+                className="block text-xs font-black tracking-wide uppercase text-slate-800 dark:text-slate-100"
+              >
+                1. NAMA APLIKASI
+              </label>
+              {draftManifestName !== DEFAULT_MANIFEST_APP_NAME && (
+                <button
+                  type="button"
+                  onClick={() => setDraftManifestName(DEFAULT_MANIFEST_APP_NAME)}
+                  className="text-[11px] font-bold text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 cursor-pointer transition"
+                >
+                  Reset Default ({DEFAULT_MANIFEST_APP_NAME})
+                </button>
+              )}
+            </div>
+            <input
+              id="manifest-app-name"
+              type="text"
+              required
+              maxLength={40}
+              value={draftManifestName}
+              onChange={(e) => setDraftManifestName(e.target.value)}
+              placeholder="My Telaga"
+              className="w-full max-w-md px-4 py-3 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-2xl font-black text-sm text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-red-500"
+            />
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Default: <strong>My Telaga</strong>. Nama ini tampil pada header atas, judul tab, icon layar utama HP, dan metadata aplikasi.
+            </p>
+          </div>
+
+          {/* 2. ICON APLIKASI */}
+          <div className="space-y-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-black tracking-wide uppercase text-slate-800 dark:text-slate-100">
+                  2. ICON APLIKASI
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  Upload foto icon dari galeri HP atau pilih salah satu dari 6 icon bawaan.
+                </p>
+              </div>
+              <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-3 py-1 rounded-xl self-start sm:self-auto">
+                {activeManifestPreset ? `Preset: ${activeManifestPreset.label}` : 'Icon Upload Kustom'}
+              </span>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5 p-5 rounded-3xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+              {/* Preview Icon Besar Bentuk Kotak Rounded */}
+              <div className="relative shrink-0">
+                <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-3xl overflow-hidden bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-600 shadow-lg flex items-center justify-center">
+                  <img
+                    src={draftManifestIconUrl || DEFAULT_MANIFEST_SETTINGS.iconUrl}
+                    alt={`Icon ${safeManifestName}`}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              </div>
+
+              {/* Tombol Upload Icon dari Galeri HP -> Firebase Storage */}
+              <div className="space-y-3 flex-1 min-w-0">
+                <input
+                  ref={manifestFileInputRef}
+                  id="manifest-icon-upload"
+                  type="file"
+                  accept="image/*"
+                  onChange={handleManifestIconFileChange}
+                  disabled={isUploadingManifestIcon || isSavingManifest}
+                  className="hidden"
+                />
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => manifestFileInputRef.current?.click()}
+                    disabled={isUploadingManifestIcon || isSavingManifest}
+                    className="px-4 py-2.5 bg-slate-900 hover:bg-black dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 text-white font-extrabold text-xs rounded-2xl shadow-md flex items-center gap-2 transition cursor-pointer active:scale-95 disabled:opacity-60"
+                  >
+                    {isUploadingManifestIcon ? (
+                      <>
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                        <span>Mengunggah Icon...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="w-4 h-4" />
+                        <span>Upload Icon</span>
+                      </>
+                    )}
+                  </button>
+
+                  {!activeManifestPreset && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftManifestIconUrl(MANIFEST_ICON_PRESETS[0].iconUrl);
+                        setManifestUploadInfo('');
+                      }}
+                      className="px-3.5 py-2.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs rounded-2xl flex items-center gap-1.5 transition cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Kembali ke Icon Bawaan</span>
+                    </button>
+                  )}
+                </div>
+
+                {manifestUploadInfo && (
+                  <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{manifestUploadInfo}</span>
+                  </p>
+                )}
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                  Pilih gambar dari galeri HP (PNG, JPG, WebP). Icon diunggah ke Firebase Storage dan URL-nya disinkronkan ke seluruh HP kasir.
+                </p>
+              </div>
+            </div>
+
+            {/* 6 Pilihan Icon Bawaan */}
+            <div className="space-y-2.5">
+              <div className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
+                Pilihan Icon Bawaan (6 Warna)
+              </div>
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
+                {MANIFEST_ICON_PRESETS.map((preset) => {
+                  const isSelected = draftManifestIconUrl === preset.iconUrl;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        setDraftManifestIconUrl(preset.iconUrl);
+                        setManifestUploadInfo('');
+                      }}
+                      className={`group relative p-3 rounded-2xl border-2 flex flex-col items-center gap-2 transition cursor-pointer ${
+                        isSelected
+                          ? 'border-red-600 bg-red-50/70 dark:bg-red-950/30 shadow-sm'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 hover:border-slate-300 dark:hover:border-slate-600'
+                      }`}
+                    >
+                      <div className="w-16 h-16 rounded-2xl overflow-hidden shadow-xs relative">
+                        <img
+                          src={preset.iconUrl}
+                          alt={`Icon ${preset.label}`}
+                          className="w-full h-full object-cover"
+                        />
+                        {isSelected && (
+                          <span className="absolute top-1 right-1 w-5 h-5 rounded-full bg-red-600 text-white flex items-center justify-center shadow">
+                            <Check className="w-3 h-3 stroke-[3]" />
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[11px] font-extrabold text-slate-800 dark:text-slate-100">
+                        {preset.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* 3. WARNA TEMA */}
+          <div className="space-y-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-black tracking-wide uppercase text-slate-800 dark:text-slate-100">
+                  3. WARNA TEMA
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  Pilih warna status bar &amp; tema aplikasi PWA. Default: <strong>#D92D20</strong>.
+                </p>
+              </div>
+              {safeManifestColor !== DEFAULT_MANIFEST_THEME_COLOR && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftManifestColor(DEFAULT_MANIFEST_THEME_COLOR);
+                    setDraftManifestColorInput(DEFAULT_MANIFEST_THEME_COLOR);
+                  }}
+                  className="text-[11px] font-bold text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 self-start sm:self-auto cursor-pointer"
+                >
+                  Reset Default ({DEFAULT_MANIFEST_THEME_COLOR})
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+              <div className="lg:col-span-7 flex flex-wrap items-center gap-3 p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                <label
+                  htmlFor="manifest-theme-picker"
+                  className="flex items-center gap-3 cursor-pointer"
+                >
+                  <input
+                    id="manifest-theme-picker"
+                    type="color"
+                    value={safeManifestColor}
+                    onChange={(e) => {
+                      const val = e.target.value.toUpperCase();
+                      setDraftManifestColor(val);
+                      setDraftManifestColorInput(val);
+                    }}
+                    className="w-12 h-12 rounded-xl border-2 border-white dark:border-slate-600 shadow-sm cursor-pointer bg-transparent p-0"
+                  />
+                  <div className="text-xs">
+                    <div className="font-extrabold text-slate-800 dark:text-slate-100">
+                      Pilih Warna
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Ketuk kotak untuk color picker
+                    </div>
+                  </div>
+                </label>
+
+                <div className="flex items-center gap-2 ml-auto">
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                    HEX
+                  </span>
+                  <input
+                    type="text"
+                    maxLength={7}
+                    value={draftManifestColorInput}
+                    onChange={(e) => {
+                      const val = e.target.value.toUpperCase();
+                      setDraftManifestColorInput(val);
+                      if (isValidHexColor(val)) {
+                        setDraftManifestColor(val);
+                      }
+                    }}
+                    placeholder="#D92D20"
+                    className="w-28 px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-xl font-mono text-xs font-black text-slate-900 dark:text-slate-100 uppercase focus:outline-none focus:ring-2 focus:ring-red-500"
+                  />
+                </div>
+              </div>
+
+              {/* Pratinjau Header HP */}
+              <div className="lg:col-span-5 rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 shadow-xs bg-white dark:bg-slate-900">
+                <div className="relative h-14 flex items-center px-4 gap-3">
+                  <svg
+                    viewBox="0 0 400 80"
+                    preserveAspectRatio="none"
+                    className="absolute inset-0 w-full h-full"
+                    aria-hidden="true"
+                  >
+                    <rect width="400" height="80" fill={safeManifestColor} />
+                  </svg>
+                  <div className="relative z-10 w-8 h-8 rounded-xl overflow-hidden bg-white/95 shrink-0 shadow">
+                    <img
+                      src={draftManifestIconUrl || DEFAULT_MANIFEST_SETTINGS.iconUrl}
+                      alt={safeManifestName}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="relative z-10 min-w-0 text-white">
+                    <div className="text-xs font-black tracking-wide truncate">
+                      {safeManifestName}
+                    </div>
+                    <div className="text-[10px] text-white/85 font-mono">
+                      {safeManifestColor}
+                    </div>
+                  </div>
+                </div>
+                <div className="px-3.5 py-2 text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                  <span>Pratinjau Warna Tema &amp; Icon Aplikasi</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Pilihan Cepat Warna Tema */}
+            <div className="flex flex-wrap items-center gap-2">
+              {MANIFEST_THEME_COLOR_PRESETS.map((c) => {
+                const active = safeManifestColor === c.hex.toUpperCase();
+                return (
+                  <button
+                    key={c.hex}
+                    type="button"
+                    onClick={() => {
+                      setDraftManifestColor(c.hex);
+                      setDraftManifestColorInput(c.hex);
+                    }}
+                    className={`px-3 py-1.5 rounded-xl border text-[11px] font-extrabold flex items-center gap-2 transition cursor-pointer ${
+                      active
+                        ? 'border-slate-900 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-slate-300'
+                    }`}
+                  >
+                    <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 rounded-sm shrink-0" aria-hidden="true">
+                      <rect width="16" height="16" rx="4" fill={c.hex} />
+                    </svg>
+                    <span>{c.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Simpan Button */}
+          <div className="pt-5 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+              Disimpan ke Firebase <strong>settings / manifest</strong> agar langsung sinkron ke semua HP kasir.
+            </div>
+            <button
+              type="submit"
+              disabled={isSavingManifest || isUploadingManifestIcon}
+              className="w-full sm:w-auto px-6 py-3 brand-gradient hover:opacity-95 disabled:opacity-60 text-white font-extrabold rounded-2xl shadow-lg flex items-center justify-center gap-2 cursor-pointer transition active:scale-95 text-xs"
+            >
+              {isSavingManifest ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  <span>Menyimpan Manifest...</span>
+                </>
+              ) : (
+                <>
+                  <Save className="w-4 h-4" />
+                  <span>Simpan Setting Manifest</span>
+                </>
+              )}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {activeSubTab === 'umum' && (
+        <>
       {/* SECTION 1: EDIT LOGO & NAMA USAHA */}
       <form
         onSubmit={handleSaveBranding}
@@ -1068,6 +1578,8 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
           </div>
         </div>
       </div>
+        </>
+      )}
 
       {/* Modal Konfirmasi Ganda Reset Demo */}
       {showConfirmModal && (

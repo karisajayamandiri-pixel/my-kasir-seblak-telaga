@@ -349,6 +349,18 @@
         "updatedAt": { "type": "string" }
       },
       "required": ["id", "suratJalanId", "noSuratJalan", "tanggal", "cabang", "driverNama", "nominalSetoran", "status"]
+    },
+    "ManifestSettings": {
+      "title": "ManifestSettings",
+      "description": "Pengaturan PWA Manifest & Tema aplikasi (settings/manifest) sinkron realtime antar HP kasir",
+      "type": "object",
+      "properties": {
+        "appName": { "type": "string", "description": "Nama aplikasi PWA (default: My Telaga)" },
+        "iconUrl": { "type": "string", "description": "URL icon aplikasi dari Firebase Storage atau preset bawaan" },
+        "themeColor": { "type": "string", "description": "Kode hex warna tema PWA (default: #D92D20)" },
+        "updatedAt": { "type": "string", "description": "Timestamp ISO update terakhir" }
+      },
+      "required": ["appName", "iconUrl", "themeColor", "updatedAt"]
     }
   },
   "firestore": {
@@ -427,6 +439,10 @@
     "/setoranToko/{setoranId}": {
       "schema": "SetoranToko",
       "description": "Data setoran toko dari cabang melalui driver ke DC Pusat"
+    },
+    "/settings/{docId}": {
+      "schema": "ManifestSettings",
+      "description": "Konfigurasi manifest aplikasi (document: manifest)"
     }
   }
 }

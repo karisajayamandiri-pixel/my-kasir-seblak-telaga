@@ -10,7 +10,7 @@ import {
   AlertTriangle,
   KeyRound,
 } from 'lucide-react';
-import { Karyawan, Cabang, ActiveTab, SuratJalan, PermintaanBarang, PengeluaranToko, DataCabang, AppSettings, SetoranToko } from '../types';
+import { Karyawan, Cabang, ActiveTab, SuratJalan, PermintaanBarang, PengeluaranToko, DataCabang, AppSettings, ManifestSettings, SetoranToko } from '../types';
 import { getBranchName } from '../utils/branchHelper';
 import { DEFAULT_APP_SETTINGS, DEFAULT_LOGO_URL } from '../utils/theme';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -27,6 +27,7 @@ interface NavbarProps {
   dataCabangList?: DataCabang[];
   activeOrdersCount?: number;
   appSettings?: AppSettings;
+  manifestSettings?: ManifestSettings;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -41,10 +42,18 @@ export const Navbar: React.FC<NavbarProps> = ({
   dataCabangList = [],
   activeOrdersCount = 0,
   appSettings,
+  manifestSettings,
 }) => {
   if (!currentUser) return null;
   const brandName = (appSettings?.namaUsaha || DEFAULT_APP_SETTINGS.namaUsaha).trim() || DEFAULT_APP_SETTINGS.namaUsaha;
   const brandLogoUrl = appSettings?.logoUrl || DEFAULT_LOGO_URL;
+  const hasCustomManifest = Boolean(manifestSettings?.updatedAt);
+  const headerDisplayTitle =
+    hasCustomManifest && manifestSettings?.appName
+      ? manifestSettings.appName.trim()
+      : `MY KASIR POS ${brandName.toUpperCase()}`;
+  const headerDisplayIcon =
+    hasCustomManifest && manifestSettings?.iconUrl ? manifestSettings.iconUrl : brandLogoUrl;
 
   const jabatanNorm = (currentUser.jabatan || '').trim().toLowerCase();
   const isOwner = jabatanNorm === 'owner';
@@ -165,13 +174,17 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2.5 font-bold tracking-wide min-w-0">
             <img
-              src={brandLogoUrl}
-              alt={`Logo ${brandName}`}
+              src={headerDisplayIcon}
+              alt={`Logo ${headerDisplayTitle}`}
               referrerPolicy="no-referrer"
-              className="w-9 h-9 object-contain shrink-0 drop-shadow-[0_2px_6px_rgba(0,0,0,0.38)]"
+              className={
+                hasCustomManifest
+                  ? 'w-9 h-9 rounded-xl object-cover shrink-0 shadow-sm bg-white/15'
+                  : 'w-9 h-9 object-contain shrink-0 drop-shadow-[0_2px_6px_rgba(0,0,0,0.38)]'
+              }
             />
             <span className="text-sm sm:text-base font-black tracking-wide whitespace-nowrap">
-              MY KASIR POS {brandName.toUpperCase()}
+              {headerDisplayTitle}
             </span>
           </div>
 

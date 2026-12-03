@@ -8,8 +8,13 @@ import {
   writeBatch,
   deleteField,
 } from 'firebase/firestore';
+import {
+  ref as storageRef,
+  uploadBytes,
+  getDownloadURL,
+} from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, storage, handleFirestoreError, OperationType } from '../firebase';
 import {
   DataCabang,
   KatalogMenu,
@@ -29,12 +34,15 @@ import {
   MenuCabang,
   GajiKaryawanSetting,
   AppSettings,
+  ManifestSettings,
   SetoranToko,
   OWNER_EMAIL,
   FullResetOptions,
   FullResetResult,
 } from '../types';
 import { normalizeAppSettings } from '../utils/theme';
+import { normalizeManifestSettings } from '../utils/manifestSettings';
+import { compressLogoImage } from '../utils/storage';
 import {
   INITIAL_DATA_CABANG,
   INITIAL_KATALOG,
@@ -67,6 +75,7 @@ export const FIRESTORE_COLLECTIONS = {
   PENGATURAN_GAJI: 'pengaturan_gaji',
   MENU_CABANG: 'menu_cabang',
   PENGATURAN_APLIKASI: 'pengaturan_aplikasi',
+  SETTINGS: 'settings',
   SURAT_JALAN: 'suratJalan',
   PERMINTAAN: 'permintaan',
   LAPORAN_HARIAN: 'laporanHarian',
@@ -546,6 +555,7 @@ export function subscribeToRealtimeFirestore(callbacks: {
   onPengaturanGaji?: (map: Record<string, GajiKaryawanSetting>) => void;
   onMenuCabang?: (list: MenuCabang[]) => void;
   onAppSettings?: (settings: AppSettings) => void;
+  onManifestSettings?: (settings: ManifestSettings) => void;
   onSuratJalan: (list: SuratJalan[]) => void;
   onPermintaan: (list: PermintaanBarang[]) => void;
   onLaporanHarian: (list: LaporanHarian[]) => void;
@@ -654,6 +664,17 @@ export function subscribeToRealtimeFirestore(callbacks: {
                 const brandingRow = rows.find((r) => r.id === 'branding') || rows[0];
                 if (brandingRow?.data) {
                   callbacks.onAppSettings?.(normalizeAppSettings(brandingRow.data as Partial<AppSettings>));
+                }
+              },
+            }]
+          : []),
+        ...(callbacks.onManifestSettings
+          ? [{
+              col: FIRESTORE_COLLECTIONS.SETTINGS,
+              apply: (rows: Array<{ id: string; data: Record<string, any> }>) => {
+                const manifestRow = rows.find((r) => r.id === 'manifest');
+                if (manifestRow?.data) {
+                  callbacks.onManifestSettings?.(normalizeManifestSettings(manifestRow.data as Partial<ManifestSettings>));
                 }
               },
             }]
@@ -922,6 +943,23 @@ export function subscribeToRealtimeFirestore(callbacks: {
           callbacks.onSetoranToko?.(items);
         },
         (err) => handleFirestoreError(err, OperationType.LIST, FIRESTORE_COLLECTIONS.SETORAN_TOKO)
+      )
+    );
+  }
+
+  // 15. Settings Manifest (collection: settings, doc: manifest)
+  if (callbacks.onManifestSettings) {
+    unsubscribers.push(
+      onSnapshot(
+        doc(db, FIRESTORE_COLLECTIONS.SETTINGS, 'manifest'),
+        (snap) => {
+          markServerSync(FIRESTORE_COLLECTIONS.SETTINGS, snap.metadata.fromCache);
+          if (!snap.exists()) return;
+          callbacks.onManifestSettings?.(
+            normalizeManifestSettings(snap.data() as Partial<ManifestSettings>)
+          );
+        },
+        (err) => handleFirestoreError(err, OperationType.GET, `${FIRESTORE_COLLECTIONS.SETTINGS}/manifest`)
       )
     );
   }
@@ -1252,4 +1290,56 @@ export async function firestoreDeleteSetoranToko(id: string) {
     handleFirestoreError(err, OperationType.DELETE, `${FIRESTORE_COLLECTIONS.SETORAN_TOKO}/${id}`);
   }
 }
+
+export async function firestoreSaveManifestSettings(settings: ManifestSettings): Promise<ManifestSettings> {
+  const payload = normalizeManifestSettings({
+    appName: settings.appName,
+    iconUrl: settings.iconUrl,
+    themeColor: settings.themeColor,
+    updatedAt: new Date().toISOString(),
+  });
+  try {
+    await setDoc(
+      doc(db, FIRESTORE_COLLECTIONS.SETTINGS, 'manifest'),
+      sanitizeForFirestore({
+        appName: payload.appName,
+        iconUrl: payload.iconUrl,
+        themeColor: payload.themeColor,
+        updatedAt: payload.updatedAt,
+      }),
+      { merge: true }
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `${FIRESTORE_COLLECTIONS.SETTINGS}/manifest`);
+  }
+  return payload;
+}
+
+export async function uploadManifestIcon(
+  file: File
+): Promise<{ url: string; source: 'storage' | 'compressed' }> {
+  const { dataUrl } = await compressLogoImage(file, 512, false);
+
+  try {
+    const res = await fetch(dataUrl);
+    const blob = await res.blob();
+    const mime = blob.type || file.type || 'image/png';
+    const ext = mime.includes('svg')
+      ? 'svg'
+      : mime.includes('webp')
+      ? 'webp'
+      : mime.includes('jpeg') || mime.includes('jpg')
+      ? 'jpg'
+      : 'png';
+
+    const iconFileRef = storageRef(storage, `settings/manifest_icon_${Date.now()}.${ext}`);
+    await uploadBytes(iconFileRef, blob, { contentType: mime });
+    const downloadUrl = await getDownloadURL(iconFileRef);
+    return { url: downloadUrl, source: 'storage' };
+  } catch (err) {
+    console.warn('Upload ke Firebase Storage gagal, menggunakan fallback URL terkompresi:', err);
+    return { url: dataUrl, source: 'compressed' };
+  }
+}
+
 

@@ -28,6 +28,7 @@ import {
   PengaturanOff,
   MenuCabang,
   AppSettings,
+  ManifestSettings,
   GajiKaryawanSetting,
   SetoranToko,
   OWNER_EMAIL,
@@ -41,6 +42,12 @@ import {
   syncDocumentBranding,
   replaceBusinessNameText,
 } from './utils/theme';
+import {
+  DEFAULT_MANIFEST_SETTINGS,
+  normalizeManifestSettings,
+  syncManifestSettingsToDocument,
+  applyManifestThemeColor,
+} from './utils/manifestSettings';
 import {
   STORAGE_KEYS,
   loadFromStorage,
@@ -78,6 +85,7 @@ import {
   firestoreSaveMenuCabangBatch,
   firestoreSavePengaturanGajiBatch,
   firestoreSaveAppSettings,
+  firestoreSaveManifestSettings,
   firestoreSaveSetoranToko,
   firestoreClearSetoranTokoPhoto,
 } from './services/firestoreSync';
@@ -240,6 +248,13 @@ export default function App() {
     )
   );
 
+  // Pengaturan Manifest Aplikasi PWA (Firebase: settings/manifest)
+  const [manifestSettings, setManifestSettings] = useState<ManifestSettings>(() =>
+    normalizeManifestSettings(
+      loadFromStorage<ManifestSettings>(STORAGE_KEYS.MANIFEST_SETTINGS, DEFAULT_MANIFEST_SETTINGS)
+    )
+  );
+
   // Print Modal State
   const [printModalState, setPrintModalState] = useState<{
     isOpen: boolean;
@@ -298,11 +313,15 @@ export default function App() {
     }
   }, [currentUser, activeTab]);
 
-  // Apply App Theme (CSS vars + light/dark mode) & Document Branding (title, favicon, meta)
+  // Apply App Theme (CSS vars + light/dark mode), Document Branding, & Realtime Manifest Settings
   useEffect(() => {
     applyAppTheme(appSettings);
     syncDocumentBranding(appSettings);
-  }, [appSettings]);
+    if (manifestSettings.updatedAt) {
+      applyManifestThemeColor(manifestSettings.themeColor);
+      syncManifestSettingsToDocument(manifestSettings);
+    }
+  }, [appSettings, manifestSettings]);
 
   // Realtime Firestore synchronization for all data (AUTO-SEED PERMANENTLY DISABLED)
   useEffect(() => {
@@ -380,6 +399,11 @@ export default function App() {
         const normalized = normalizeAppSettings(settings);
         setAppSettings(normalized);
         saveToStorage(STORAGE_KEYS.APP_SETTINGS, normalized);
+      },
+      onManifestSettings: (settings) => {
+        const normalized = normalizeManifestSettings(settings);
+        setManifestSettings(normalized);
+        saveToStorage(STORAGE_KEYS.MANIFEST_SETTINGS, normalized);
       },
       onSuratJalan: (list) => {
         setSuratJalanList(list);
@@ -855,6 +879,14 @@ export default function App() {
         await Promise.allSettled(updatedKatalog.map((k) => firestoreSaveKatalog(k)));
       }
     }
+  };
+
+  const handleSaveManifestSettings = async (nextManifest: ManifestSettings) => {
+    const saved = await firestoreSaveManifestSettings(nextManifest);
+    setManifestSettings(saved);
+    saveToStorage(STORAGE_KEYS.MANIFEST_SETTINGS, saved);
+    applyManifestThemeColor(saved.themeColor);
+    syncManifestSettingsToDocument(saved);
   };
 
   // Requirement 3: Permanent Audit Log Handler (anti-fraud, read-only)
@@ -2058,6 +2090,7 @@ export default function App() {
         dataCabangList={dataCabangList}
         activeOrdersCount={activeOrdersCount}
         appSettings={appSettings}
+        manifestSettings={manifestSettings}
       />
 
       {/* Offline Alert Banner (tampil hanya saat internet terputus) */}
@@ -2322,6 +2355,8 @@ export default function App() {
             absensiList={absensiList}
             appSettings={appSettings}
             onSaveAppSettings={handleSaveAppSettings}
+            manifestSettings={manifestSettings}
+            onSaveManifestSettings={handleSaveManifestSettings}
             onUpdateCabang={handleUpdateCabang}
             onManualResetSuccess={() => {
               // demo reset completed

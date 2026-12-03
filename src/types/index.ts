@@ -501,3 +501,11 @@ export interface AppSettings {
   updatedBy?: string;
 }
 
+export interface ManifestSettings {
+  appName: string;
+  iconUrl: string;
+  themeColor: string;
+  updatedAt: string;
+}
+
+

@@ -19,6 +19,7 @@ export const STORAGE_KEYS = {
   MENU_CABANG: 'seblak_menu_cabang',
   PENGATURAN_GAJI: 'seblak_pengaturan_gaji',
   APP_SETTINGS: 'seblak_app_settings',
+  MANIFEST_SETTINGS: 'seblak_manifest_settings',
   SETORAN_TOKO: 'seblak_setoran_toko',
 };
 
