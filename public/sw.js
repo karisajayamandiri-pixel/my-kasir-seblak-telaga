@@ -115,7 +115,7 @@ self.addEventListener('fetch', (event) => {
   // Network-Only for navigation requests; show clear Indonesian message if offline
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request, { cache: 'no-store' }).catch(
+      fetch(request).catch(
         () =>
           new Response(OFFLINE_HTML, {
             status: 503,
@@ -127,16 +127,6 @@ self.addEventListener('fetch', (event) => {
           })
       )
     );
-    return;
-  }
-
-  // Always bypass HTTP cache for dynamic /manifest.webmanifest and /manifest-icon*
-  if (
-    requestUrl.pathname === '/manifest.webmanifest' ||
-    requestUrl.pathname === '/manifest.json' ||
-    requestUrl.pathname.startsWith('/manifest-icon')
-  ) {
-    event.respondWith(fetch(request, { cache: 'no-store' }));
     return;
   }
 

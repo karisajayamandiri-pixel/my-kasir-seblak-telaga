@@ -121,9 +121,9 @@ export function isDefaultMerahManifestIcon(iconUrl?: string): boolean {
 }
 
 /**
- * Menjaga tag <link rel="manifest"> selalu mengarah ke /manifest.webmanifest
- * yang bersumber langsung dari Pengaturan > Setting Manifest (tanpa membuat manifest baru atau Blob URL),
- * sehingga Chrome Android dapat menjalankan WebAPK standalone penuh & beforeinstallprompt.
+ * Menjaga tag <link rel="manifest"> selalu mengarah ke /manifest.json
+ * yang bersumber langsung dari Pengaturan > Setting Manifest (tanpa manifest ganda atau mutasi href dinamis),
+ * sehingga Chrome dapat menginstal PWA secara valid & beforeinstallprompt aktif.
  */
 export function syncManifestSettingsToDocument(settings: ManifestSettings): void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
@@ -142,17 +142,13 @@ export function syncManifestSettingsToDocument(settings: ManifestSettings): void
   const appleTitle = document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-title"]');
   if (appleTitle) appleTitle.content = normalized.appName;
 
-  const versionQuery = normalized.updatedAt ? `?v=${encodeURIComponent(normalized.updatedAt)}` : '';
-
   const appleIconLink = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
-  if (appleIconLink) {
-    appleIconLink.href = isDefaultMerahManifestIcon(normalized.iconUrl)
-      ? '/apple-touch-icon.png'
-      : `/manifest-icon-192.png${versionQuery}`;
+  if (appleIconLink && appleIconLink.getAttribute('href') !== '/apple-touch-icon.png') {
+    appleIconLink.setAttribute('href', '/apple-touch-icon.png');
   }
 
-  // 2. Pastikan <link rel="manifest"> selalu mengarah ke /manifest.webmanifest
-  const targetHref = `/manifest.webmanifest${versionQuery}`;
+  // 2. Pastikan <link rel="manifest"> selalu stabil mengarah ke /manifest.json
+  const targetHref = '/manifest.json';
   let manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
   if (!manifestLink) {
     manifestLink = document.createElement('link');
