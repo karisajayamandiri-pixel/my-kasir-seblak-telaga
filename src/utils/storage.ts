@@ -497,3 +497,150 @@ export async function compressLogoImage(
   });
 }
 
+function dataUrlToBlob(dataUrl: string, fallbackMime = 'image/png'): Blob {
+  const [header, base64Data = ''] = dataUrl.split(',');
+  const mimeMatch = header.match(/data:([^;]+);base64/);
+  const mime = mimeMatch ? mimeMatch[1] : fallbackMime;
+  const binary = atob(base64Data);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
+}
+
+/**
+ * Prepares a mobile gallery image for Setting Manifest:
+ * - Supports photos up to 25 MB
+ * - Center-crops to exact square (512x512) for PWA manifest & header icon
+ * - Returns both Blob (for Firebase Storage) and compressed dataUrl (<= 160KB fallback)
+ */
+export async function prepareManifestIconAsset(file: File): Promise<{
+  blob: Blob;
+  dataUrl: string;
+  mimeType: string;
+  ext: string;
+  sizeKb: number;
+}> {
+  if (!file) {
+    throw new Error('File gambar tidak ditemukan.');
+  }
+  if (file.size > 25 * 1024 * 1024) {
+    throw new Error('Ukuran file gambar terlalu besar (maksimal 25 MB).');
+  }
+
+  const lowerName = (file.name || '').toLowerCase();
+  const isSvg = file.type === 'image/svg+xml' || lowerName.endsWith('.svg');
+  if (file.type && !file.type.startsWith('image/') && !isSvg) {
+    throw new Error('File yang dipilih harus berupa gambar (PNG, JPG, WebP, atau SVG).');
+  }
+
+  const loadImageSource = (): Promise<{ src: string; revoke?: () => void }> =>
+    new Promise((resolve, reject) => {
+      if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+        const objectUrl = URL.createObjectURL(file);
+        resolve({ src: objectUrl, revoke: () => URL.revokeObjectURL(objectUrl) });
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Gagal membaca file gambar dari perangkat.'));
+      reader.onload = (ev) => {
+        const res = ev.target?.result as string;
+        if (!res) reject(new Error('File gambar kosong.'));
+        else resolve({ src: res });
+      };
+      reader.readAsDataURL(file);
+    });
+
+  const { src, revoke } = await loadImageSource();
+
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () =>
+        reject(new Error('Format gambar tidak dapat diproses browser. Gunakan PNG, JPG, atau WebP.'));
+      el.src = src;
+    });
+
+    const srcW = img.naturalWidth || img.width || 512;
+    const srcH = img.naturalHeight || img.height || 512;
+    const cropSize = Math.max(1, Math.min(srcW, srcH));
+    const cropX = Math.max(0, Math.floor((srcW - cropSize) / 2));
+    const cropY = Math.max(0, Math.floor((srcH - cropSize) / 2));
+
+    const calcSizeKb = (dataUrl: string) => {
+      const base64Part = dataUrl.split(',')[1] || '';
+      return Math.round(((base64Part.length * 3) / 4) / 1024);
+    };
+
+    const renderSquare = (dim: number, mime: string, quality: number): string => {
+      const canvas = document.createElement('canvas');
+      canvas.width = dim;
+      canvas.height = dim;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        throw new Error('Browser tidak mendukung pemrosesan kanvas gambar.');
+      }
+      ctx.clearRect(0, 0, dim, dim);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, cropX, cropY, cropSize, cropSize, 0, 0, dim, dim);
+      return canvas.toDataURL(mime, quality);
+    };
+
+    // Prefer 512x512 PNG first for full PWA compatibility
+    let mime = 'image/png';
+    let dataUrl = renderSquare(512, mime, 0.92);
+    let sizeKb = calcSizeKb(dataUrl);
+
+    if (sizeKb > 160) {
+      // Try WebP 512x512 first (keeps transparency if any)
+      const webpUrl = renderSquare(512, 'image/webp', 0.85);
+      if (webpUrl.startsWith('data:image/webp') && calcSizeKb(webpUrl) <= 160) {
+        dataUrl = webpUrl;
+        mime = 'image/webp';
+        sizeKb = calcSizeKb(dataUrl);
+      } else {
+        // Fallback to JPEG 512x512 / 256x256 for solid camera photos
+        let quality = 0.85;
+        let dim = 512;
+        mime = 'image/jpeg';
+        dataUrl = renderSquare(dim, mime, quality);
+        sizeKb = calcSizeKb(dataUrl);
+
+        while (sizeKb > 160 && quality > 0.45) {
+          quality = Math.max(0.45, quality - 0.12);
+          dataUrl = renderSquare(dim, mime, quality);
+          sizeKb = calcSizeKb(dataUrl);
+        }
+        if (sizeKb > 160) {
+          dim = 256;
+          dataUrl = renderSquare(dim, mime, 0.8);
+          sizeKb = calcSizeKb(dataUrl);
+        }
+      }
+    }
+
+    const blob = dataUrlToBlob(dataUrl, mime);
+    const actualMime = blob.type || mime;
+    const ext = actualMime.includes('webp')
+      ? 'webp'
+      : actualMime.includes('jpeg') || actualMime.includes('jpg')
+      ? 'jpg'
+      : 'png';
+
+    return {
+      blob,
+      dataUrl,
+      mimeType: actualMime,
+      ext,
+      sizeKb,
+    };
+  } finally {
+    if (revoke) revoke();
+  }
+}
+
+

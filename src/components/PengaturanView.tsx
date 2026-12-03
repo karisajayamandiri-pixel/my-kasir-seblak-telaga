@@ -368,8 +368,8 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
       setDraftManifestIconUrl(url);
       setManifestUploadInfo(
         source === 'storage'
-          ? `Icon "${file.name}" berhasil diunggah ke Firebase Storage.`
-          : `Icon "${file.name}" berhasil dioptimalkan dan siap disimpan ke Firebase.`
+          ? `Icon "${file.name}" berhasil diunggah ke Firebase Storage. Klik "Simpan Setting Manifest" untuk menerapkan.`
+          : `Icon "${file.name}" berhasil disiapkan (512x512). Klik "Simpan Setting Manifest" untuk menerapkan ke semua HP.`
       );
     } catch (err: any) {
       setStatusMessage({
@@ -618,14 +618,16 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
                   accept="image/*"
                   onChange={handleManifestIconFileChange}
                   disabled={isUploadingManifestIcon || isSavingManifest}
-                  className="hidden"
+                  className="sr-only"
                 />
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => manifestFileInputRef.current?.click()}
-                    disabled={isUploadingManifestIcon || isSavingManifest}
-                    className="px-4 py-2.5 bg-slate-900 hover:bg-black dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 text-white font-extrabold text-xs rounded-2xl shadow-md flex items-center gap-2 transition cursor-pointer active:scale-95 disabled:opacity-60"
+                  <label
+                    htmlFor={isUploadingManifestIcon || isSavingManifest ? undefined : 'manifest-icon-upload'}
+                    className={`px-4 py-2.5 bg-slate-900 hover:bg-black dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 text-white font-extrabold text-xs rounded-2xl shadow-md inline-flex items-center gap-2 transition active:scale-95 select-none ${
+                      isUploadingManifestIcon || isSavingManifest
+                        ? 'opacity-60 pointer-events-none'
+                        : 'cursor-pointer'
+                    }`}
                   >
                     {isUploadingManifestIcon ? (
                       <>
@@ -638,7 +640,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
                         <span>Upload Icon</span>
                       </>
                     )}
-                  </button>
+                  </label>
 
                   {!activeManifestPreset && (
                     <button
@@ -772,10 +774,12 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
                     maxLength={7}
                     value={draftManifestColorInput}
                     onChange={(e) => {
-                      const val = e.target.value.toUpperCase();
-                      setDraftManifestColorInput(val);
-                      if (isValidHexColor(val)) {
-                        setDraftManifestColor(val);
+                      const raw = e.target.value.toUpperCase().replace(/[^#0-9A-F]/g, '');
+                      const normalizedVal =
+                        raw.length > 0 && !raw.startsWith('#') ? `#${raw.slice(0, 6)}` : raw;
+                      setDraftManifestColorInput(normalizedVal);
+                      if (isValidHexColor(normalizedVal)) {
+                        setDraftManifestColor(normalizedVal);
                       }
                     }}
                     placeholder="#D92D20"

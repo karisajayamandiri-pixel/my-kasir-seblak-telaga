@@ -42,7 +42,7 @@ import {
 } from '../types';
 import { normalizeAppSettings } from '../utils/theme';
 import { normalizeManifestSettings } from '../utils/manifestSettings';
-import { compressLogoImage } from '../utils/storage';
+import { prepareManifestIconAsset } from '../utils/storage';
 import {
   INITIAL_DATA_CABANG,
   INITIAL_KATALOG,
@@ -955,8 +955,12 @@ export function subscribeToRealtimeFirestore(callbacks: {
         (snap) => {
           markServerSync(FIRESTORE_COLLECTIONS.SETTINGS, snap.metadata.fromCache);
           if (!snap.exists()) return;
+          const rawData = snap.data() as Partial<ManifestSettings>;
           callbacks.onManifestSettings?.(
-            normalizeManifestSettings(snap.data() as Partial<ManifestSettings>)
+            normalizeManifestSettings({
+              ...rawData,
+              updatedAt: rawData.updatedAt || new Date().toISOString(),
+            })
           );
         },
         (err) => handleFirestoreError(err, OperationType.GET, `${FIRESTORE_COLLECTIONS.SETTINGS}/manifest`)
@@ -1318,28 +1322,41 @@ export async function firestoreSaveManifestSettings(settings: ManifestSettings):
 export async function uploadManifestIcon(
   file: File
 ): Promise<{ url: string; source: 'storage' | 'compressed' }> {
-  const { dataUrl } = await compressLogoImage(file, 512, false);
+  const { blob, dataUrl, mimeType, ext } = await prepareManifestIconAsset(file);
 
-  try {
-    const res = await fetch(dataUrl);
-    const blob = await res.blob();
-    const mime = blob.type || file.type || 'image/png';
-    const ext = mime.includes('svg')
-      ? 'svg'
-      : mime.includes('webp')
-      ? 'webp'
-      : mime.includes('jpeg') || mime.includes('jpg')
-      ? 'jpg'
-      : 'png';
-
-    const iconFileRef = storageRef(storage, `settings/manifest_icon_${Date.now()}.${ext}`);
-    await uploadBytes(iconFileRef, blob, { contentType: mime });
-    const downloadUrl = await getDownloadURL(iconFileRef);
-    return { url: downloadUrl, source: 'storage' };
-  } catch (err) {
-    console.warn('Upload ke Firebase Storage gagal, menggunakan fallback URL terkompresi:', err);
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return { url: dataUrl, source: 'compressed' };
   }
+
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  try {
+    try {
+      storage.maxUploadRetryTime = 8000;
+    } catch {
+      // Ignore if read-only in some environments
+    }
+
+    const iconFileRef = storageRef(storage, `settings/manifest_icon_${Date.now()}.${ext}`);
+    const uploadTask = (async () => {
+      await uploadBytes(iconFileRef, blob, { contentType: mimeType });
+      return getDownloadURL(iconFileRef);
+    })();
+
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => {
+        reject(new Error('Upload Firebase Storage timeout'));
+      }, 8000);
+    });
+
+    const downloadUrl = await Promise.race([uploadTask, timeoutPromise]);
+    return { url: downloadUrl, source: 'storage' };
+  } catch (err) {
+    console.warn('Upload ke Firebase Storage tidak tersedia/gagal, menggunakan icon terkompresi:', err);
+    return { url: dataUrl, source: 'compressed' };
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
 }
+
 
 

@@ -183,7 +183,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   : 'w-9 h-9 object-contain shrink-0 drop-shadow-[0_2px_6px_rgba(0,0,0,0.38)]'
               }
             />
-            <span className="text-sm sm:text-base font-black tracking-wide whitespace-nowrap">
+            <span className="text-sm sm:text-base font-black tracking-wide whitespace-nowrap truncate max-w-[190px] sm:max-w-none">
               {headerDisplayTitle}
             </span>
           </div>

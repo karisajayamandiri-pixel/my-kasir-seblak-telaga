@@ -119,6 +119,28 @@ function guessImageMimeType(url: string): string {
   return 'image/png';
 }
 
+async function rasterizeSvgDataUrlToPng(svgUrl: string, size: number): Promise<string | null> {
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('SVG load error'));
+      el.src = svgUrl;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, size, size);
+    return canvas.toDataURL('image/png');
+  } catch {
+    return null;
+  }
+}
+
+let manifestSyncVersion = 0;
+
 /**
  * Menerapkan Setting Manifest (appName, iconUrl, themeColor) ke <head> dan manifest PWA dinamis.
  * Hanya mengubah metadata browser/PWA tanpa menyentuh state/collection operasional kasir.
@@ -126,6 +148,7 @@ function guessImageMimeType(url: string): string {
 export function syncManifestSettingsToDocument(settings: ManifestSettings): void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
 
+  const currentVersion = ++manifestSyncVersion;
   const normalized = normalizeManifestSettings(settings);
   const origin = window.location.origin;
 
@@ -160,57 +183,85 @@ export function syncManifestSettingsToDocument(settings: ManifestSettings): void
   }
 
   // 4. Dynamic Web App Manifest Blob (untuk instalasi / update PWA dengan nama, icon & warna tema terbaru)
-  try {
-    const manifestIconType = guessImageMimeType(resolvedIcon);
-    const iconsList =
-      normalized.iconUrl === DEFAULT_MANIFEST_SETTINGS.iconUrl || !normalized.iconUrl
-        ? [
-            { src: `${origin}/pwa-192x192.png`, sizes: '192x192', type: 'image/png', purpose: 'any' },
-            { src: `${origin}/pwa-512x512.png`, sizes: '512x512', type: 'image/png', purpose: 'any' },
-            { src: `${origin}/pwa-maskable-192x192.png`, sizes: '192x192', type: 'image/png', purpose: 'maskable' },
-            { src: `${origin}/pwa-maskable-512x512.png`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-          ]
-        : [
-            { src: resolvedIcon, sizes: '192x192', type: manifestIconType, purpose: 'any' },
-            { src: resolvedIcon, sizes: '512x512', type: manifestIconType, purpose: 'any' },
-            { src: resolvedIcon, sizes: '512x512', type: manifestIconType, purpose: 'maskable' },
+  void (async () => {
+    try {
+      const manifestIconType = guessImageMimeType(resolvedIcon);
+      let iconsList: Array<{ src: string; sizes: string; type: string; purpose: string }>;
+
+      if (normalized.iconUrl === DEFAULT_MANIFEST_SETTINGS.iconUrl || !normalized.iconUrl) {
+        iconsList = [
+          { src: `${origin}/pwa-192x192.png`, sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: `${origin}/pwa-512x512.png`, sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: `${origin}/pwa-maskable-192x192.png`, sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+          { src: `${origin}/pwa-maskable-512x512.png`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ];
+      } else if (manifestIconType === 'image/svg+xml') {
+        const [png192, png512] = await Promise.all([
+          rasterizeSvgDataUrlToPng(resolvedIcon, 192),
+          rasterizeSvgDataUrlToPng(resolvedIcon, 512),
+        ]);
+        if (currentVersion !== manifestSyncVersion) return;
+
+        if (png192 && png512) {
+          iconsList = [
+            { src: png192, sizes: '192x192', type: 'image/png', purpose: 'any' },
+            { src: png512, sizes: '512x512', type: 'image/png', purpose: 'any' },
+            { src: png512, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
           ];
+        } else {
+          iconsList = [
+            { src: resolvedIcon, sizes: '512x512', type: 'image/svg+xml', purpose: 'any' },
+          ];
+        }
+      } else {
+        iconsList = [
+          { src: resolvedIcon, sizes: '192x192', type: manifestIconType, purpose: 'any' },
+          { src: resolvedIcon, sizes: '512x512', type: manifestIconType, purpose: 'any' },
+          { src: resolvedIcon, sizes: '512x512', type: manifestIconType, purpose: 'maskable' },
+        ];
+      }
 
-    const dynamicManifest = {
-      id: `${origin}/`,
-      name: normalized.appName,
-      short_name: normalized.appName.slice(0, 24),
-      description: 'Aplikasi System Kasir POS & Manajemen Multi Cabang',
-      start_url: `${origin}/`,
-      scope: `${origin}/`,
-      display: 'standalone',
-      orientation: 'portrait',
-      theme_color: normalized.themeColor,
-      background_color: '#FFF5F0',
-      lang: 'id',
-      icons: iconsList,
-    };
+      if (currentVersion !== manifestSyncVersion) return;
 
-    const blob = new Blob([JSON.stringify(dynamicManifest)], {
-      type: 'application/manifest+json',
-    });
-    const nextBlobUrl = URL.createObjectURL(blob);
+      const dynamicManifest = {
+        id: `${origin}/`,
+        name: normalized.appName,
+        short_name: normalized.appName.slice(0, 24),
+        description: 'Aplikasi System Kasir POS & Manajemen Multi Cabang',
+        start_url: `${origin}/`,
+        scope: `${origin}/`,
+        display: 'standalone',
+        orientation: 'portrait',
+        theme_color: normalized.themeColor,
+        background_color: '#FFF5F0',
+        lang: 'id',
+        icons: iconsList,
+      };
 
-    let manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
-    if (!manifestLink) {
-      manifestLink = document.createElement('link');
-      manifestLink.rel = 'manifest';
-      document.head.appendChild(manifestLink);
+      const blob = new Blob([JSON.stringify(dynamicManifest)], {
+        type: 'application/manifest+json',
+      });
+      const nextBlobUrl = URL.createObjectURL(blob);
+
+      let manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+      if (!manifestLink) {
+        manifestLink = document.createElement('link');
+        manifestLink.rel = 'manifest';
+        document.head.appendChild(manifestLink);
+      }
+      manifestLink.href = nextBlobUrl;
+
+      if (activeManifestBlobUrl) {
+        const previousUrl = activeManifestBlobUrl;
+        window.setTimeout(() => {
+          URL.revokeObjectURL(previousUrl);
+        }, 10000);
+      }
+      activeManifestBlobUrl = nextBlobUrl;
+    } catch {
+      // Fallback to static /manifest.webmanifest
     }
-    manifestLink.href = nextBlobUrl;
-
-    if (activeManifestBlobUrl) {
-      URL.revokeObjectURL(activeManifestBlobUrl);
-    }
-    activeManifestBlobUrl = nextBlobUrl;
-  } catch {
-    // Fallback to static /manifest.webmanifest
-  }
+  })();
 }
 
 function adjustHexBrightness(hex: string, amount: number): string {
