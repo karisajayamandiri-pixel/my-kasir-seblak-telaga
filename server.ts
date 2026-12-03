@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import type { Request, Response } from 'express';
+import sharp from 'sharp';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -69,16 +70,6 @@ function isDefaultMerahPreset(iconUrl: string): boolean {
   return false;
 }
 
-function detectMimeType(iconUrl: string): string {
-  const lower = iconUrl.toLowerCase();
-  if (lower.startsWith('data:image/svg+xml') || lower.endsWith('.svg')) return 'image/svg+xml';
-  if (lower.startsWith('data:image/webp') || lower.includes('.webp')) return 'image/webp';
-  if (lower.startsWith('data:image/jpeg') || lower.startsWith('data:image/jpg') || lower.includes('.jpg') || lower.includes('.jpeg')) {
-    return 'image/jpeg';
-  }
-  return 'image/png';
-}
-
 interface FirestoreRestDoc {
   fields?: {
     appName?: { stringValue?: string };
@@ -89,6 +80,7 @@ interface FirestoreRestDoc {
 }
 
 let cachedManifest: { data: ManifestSettingsDoc; fetchedAt: number } | null = null;
+const iconPngCache = new Map<string, Buffer>();
 const CACHE_TTL_MS = 2000;
 
 async function getLiveManifestSettings(forceRefresh = false): Promise<ManifestSettingsDoc> {
@@ -154,20 +146,11 @@ function buildManifestJson(settings: ManifestSettingsDoc) {
       { src: '/pwa-maskable-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
     ];
   } else {
-    const mimeType = detectMimeType(settings.iconUrl);
-    if (mimeType === 'image/svg+xml') {
-      icons = [
-        { src: `/manifest-icon.svg?v=${versionTag}`, sizes: '192x192', type: 'image/svg+xml', purpose: 'any' },
-        { src: `/manifest-icon.svg?v=${versionTag}`, sizes: '512x512', type: 'image/svg+xml', purpose: 'any' },
-      ];
-    } else {
-      const ext = mimeType === 'image/webp' ? 'webp' : mimeType === 'image/jpeg' ? 'jpg' : 'png';
-      icons = [
-        { src: `/manifest-icon-192.${ext}?v=${versionTag}`, sizes: '192x192', type: mimeType, purpose: 'any' },
-        { src: `/manifest-icon-512.${ext}?v=${versionTag}`, sizes: '512x512', type: mimeType, purpose: 'any' },
-        { src: `/manifest-icon-512.${ext}?v=${versionTag}`, sizes: '512x512', type: mimeType, purpose: 'maskable' },
-      ];
-    }
+    icons = [
+      { src: `/manifest-icon-192.png?v=${versionTag}`, sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: `/manifest-icon-512.png?v=${versionTag}`, sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: `/manifest-icon-512.png?v=${versionTag}`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+    ];
   }
 
   return {
@@ -186,18 +169,47 @@ function buildManifestJson(settings: ManifestSettingsDoc) {
   };
 }
 
-function decodeDataUrl(dataUrl: string): { mimeType: string; buffer: Buffer } | null {
+function decodeDataUrl(dataUrl: string): Buffer | null {
   const commaIdx = dataUrl.indexOf(',');
   if (commaIdx === -1) return null;
   const header = dataUrl.slice(0, commaIdx);
   const payload = dataUrl.slice(commaIdx + 1);
-  const mimeMatch = header.match(/^data:([^;,]+)/i);
-  const mimeType = mimeMatch ? mimeMatch[1] : 'image/png';
   const isBase64 = /;base64$/i.test(header);
-  const buffer = isBase64
+  return isBase64
     ? Buffer.from(payload, 'base64')
     : Buffer.from(decodeURIComponent(payload), 'utf8');
-  return { mimeType, buffer };
+}
+
+async function resolveIconPngBuffer(settings: ManifestSettingsDoc, size: 192 | 512): Promise<Buffer | null> {
+  const cacheKey = `${settings.updatedAt}:${computeShortHash(settings.iconUrl)}:${size}`;
+  const cached = iconPngCache.get(cacheKey);
+  if (cached) return cached;
+
+  let rawBuffer: Buffer | null = null;
+  if (settings.iconUrl.startsWith('data:')) {
+    rawBuffer = decodeDataUrl(settings.iconUrl);
+  } else if (settings.iconUrl.startsWith('http://') || settings.iconUrl.startsWith('https://')) {
+    const upstream = await fetch(settings.iconUrl, {
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!upstream.ok) {
+      throw new Error(`Icon upstream HTTP ${upstream.status}`);
+    }
+    rawBuffer = Buffer.from(await upstream.arrayBuffer());
+  }
+
+  if (!rawBuffer || rawBuffer.length === 0) return null;
+
+  const pngBuffer = await sharp(rawBuffer)
+    .resize(size, size, { fit: 'cover' })
+    .png()
+    .toBuffer();
+
+  if (iconPngCache.size > 20) {
+    iconPngCache.clear();
+  }
+  iconPngCache.set(cacheKey, pngBuffer);
+  return pngBuffer;
 }
 
 async function handleManifestRequest(req: Request, res: Response) {
@@ -215,8 +227,8 @@ async function handleManifestRequest(req: Request, res: Response) {
 async function handleManifestIconRequest(req: Request, res: Response) {
   const forceRefresh = typeof req.query.v === 'string' && req.query.v.length > 0;
   const settings = await getLiveManifestSettings(forceRefresh);
-  const requestedPath = req.path;
-  const fallbackFileName = requestedPath.includes('192') ? 'pwa-192x192.png' : 'pwa-512x512.png';
+  const size: 192 | 512 = req.path.includes('192') ? 192 : 512;
+  const fallbackFileName = size === 192 ? 'pwa-192x192.png' : 'pwa-512x512.png';
 
   const sendFallbackFile = () => {
     const publicFile = path.join(__dirname, 'public', fallbackFileName);
@@ -236,37 +248,16 @@ async function handleManifestIconRequest(req: Request, res: Response) {
     return;
   }
 
-  if (settings.iconUrl.startsWith('data:')) {
-    const decoded = decodeDataUrl(settings.iconUrl);
-    if (decoded && decoded.buffer.length > 0) {
-      res.setHeader('Content-Type', decoded.mimeType);
+  try {
+    const pngBuffer = await resolveIconPngBuffer(settings, size);
+    if (pngBuffer && pngBuffer.length > 0) {
+      res.setHeader('Content-Type', 'image/png');
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
-      res.status(200).send(decoded.buffer);
+      res.status(200).send(pngBuffer);
       return;
     }
-    sendFallbackFile();
-    return;
-  }
-
-  if (settings.iconUrl.startsWith('http://') || settings.iconUrl.startsWith('https://')) {
-    try {
-      const upstream = await fetch(settings.iconUrl, {
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!upstream.ok) {
-        throw new Error(`Icon upstream HTTP ${upstream.status}`);
-      }
-      const arrayBuffer = await upstream.arrayBuffer();
-      const contentType = upstream.headers.get('content-type') || detectMimeType(settings.iconUrl);
-      res.setHeader('Content-Type', contentType);
-      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
-      res.status(200).send(Buffer.from(arrayBuffer));
-      return;
-    } catch (err) {
-      console.warn('Gagal mengambil icon manifest dari URL eksternal, menggunakan fallback:', err);
-      sendFallbackFile();
-      return;
-    }
+  } catch (err) {
+    console.warn('Gagal mengonversi icon manifest menjadi PNG:', err);
   }
 
   sendFallbackFile();
@@ -278,6 +269,7 @@ async function startServer() {
 
   app.post('/api/manifest-refresh', (_req: Request, res: Response) => {
     cachedManifest = null;
+    iconPngCache.clear();
     res.setHeader('Cache-Control', 'no-store');
     res.json({ ok: true });
   });
@@ -285,16 +277,7 @@ async function startServer() {
   // Dynamic Web App Manifest sourced directly from Firebase settings/manifest
   app.get(['/manifest.webmanifest', '/manifest.json'], handleManifestRequest);
   app.get(
-    [
-      '/manifest-icon-192.png',
-      '/manifest-icon-192.webp',
-      '/manifest-icon-192.jpg',
-      '/manifest-icon-512.png',
-      '/manifest-icon-512.webp',
-      '/manifest-icon-512.jpg',
-      '/manifest-icon.svg',
-      '/manifest-icon',
-    ],
+    ['/manifest-icon-192.png', '/manifest-icon-512.png', '/manifest-icon'],
     handleManifestIconRequest
   );
 

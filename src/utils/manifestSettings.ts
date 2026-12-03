@@ -91,73 +91,44 @@ export function normalizeManifestSettings(
   };
 }
 
-let activeManifestBlobUrl: string | null = null;
-let manifestSyncVersion = 0;
-
-async function renderIconToPngDataUrl(iconSourceUrl: string, size: number): Promise<string | null> {
-  const loadImage = (src: string, crossOrigin?: string): Promise<HTMLImageElement> =>
-    new Promise((resolve, reject) => {
+export async function rasterizeSvgDataUrlToPng(svgUrl: string, size: number): Promise<string | null> {
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
-      if (crossOrigin) {
-        el.crossOrigin = crossOrigin;
-      }
       el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('Image load error'));
-      el.src = src;
+      el.onerror = () => reject(new Error('SVG load error'));
+      el.src = svgUrl;
     });
-
-  const drawPng = (img: HTMLImageElement): string | null => {
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
     ctx.clearRect(0, 0, size, size);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, 0, 0, size, size);
     return canvas.toDataURL('image/png');
-  };
-
-  try {
-    if (iconSourceUrl.startsWith('data:')) {
-      const img = await loadImage(iconSourceUrl);
-      return drawPng(img);
-    }
-
-    // For external URLs (e.g. Firebase Storage), try same-origin proxy first to avoid tainted canvas
-    const sameOriginProxy = `/manifest-icon-512.png?t=${Date.now()}`;
-    try {
-      const proxyImg = await loadImage(sameOriginProxy);
-      const png = drawPng(proxyImg);
-      if (png) return png;
-    } catch {
-      // Fallback to direct CORS fetch
-    }
-
-    const directImg = await loadImage(iconSourceUrl, 'anonymous');
-    return drawPng(directImg);
   } catch {
     return null;
   }
 }
 
-export async function rasterizeSvgDataUrlToPng(svgUrl: string, size: number): Promise<string | null> {
-  return renderIconToPngDataUrl(svgUrl, size);
+export function isDefaultMerahManifestIcon(iconUrl?: string): boolean {
+  const clean = (iconUrl || '').trim();
+  if (!clean) return true;
+  if (clean === DEFAULT_MANIFEST_SETTINGS.iconUrl) return true;
+  if (clean.startsWith('/pwa-')) return true;
+  return false;
 }
 
 /**
- * Membuat Dynamic Web App Manifest dari data Setting Manifest (appName, iconUrl dataURL/Storage, themeColor),
- * membuat Blob URL, dan mengganti <link rel="manifest"> di <head> dengan Blob URL tersebut.
- * TIDAK pernah fallback ke icon mangkok lama di public/icons/ atau /pwa-*.png,
- * dan TIDAK mengubah header atau tema di dalam aplikasi.
+ * Menjaga tag <link rel="manifest"> selalu mengarah ke /manifest.webmanifest
+ * yang bersumber langsung dari Pengaturan > Setting Manifest (tanpa membuat manifest baru atau Blob URL),
+ * sehingga Chrome Android dapat menjalankan WebAPK standalone penuh & beforeinstallprompt.
  */
-export async function syncManifestSettingsToDocument(settings: ManifestSettings): Promise<void> {
+export function syncManifestSettingsToDocument(settings: ManifestSettings): void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
 
-  const currentVersion = ++manifestSyncVersion;
   const normalized = normalizeManifestSettings(settings);
-  const origin = window.location.origin;
 
   // 1. Meta theme-color & iOS install metadata (di luar UI aplikasi)
   let themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
@@ -171,84 +142,24 @@ export async function syncManifestSettingsToDocument(settings: ManifestSettings)
   const appleTitle = document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-title"]');
   if (appleTitle) appleTitle.content = normalized.appName;
 
-  // 2. Konversi icon dari Setting Manifest ke PNG dataURL (192x192 & 512x512) — tanpa fallback ke icon lama
-  const sourceIcon = normalized.iconUrl || DEFAULT_MANIFEST_SETTINGS.iconUrl;
-  const [png192, png512] = await Promise.all([
-    renderIconToPngDataUrl(sourceIcon, 192),
-    renderIconToPngDataUrl(sourceIcon, 512),
-  ]);
-
-  if (currentVersion !== manifestSyncVersion) return;
-
-  const resolved192 = png192 || sourceIcon;
-  const resolved512 = png512 || png192 || sourceIcon;
-  const iconMime = resolved192.startsWith('data:image/svg+xml')
-    ? 'image/svg+xml'
-    : resolved192.startsWith('data:image/webp')
-    ? 'image/webp'
-    : resolved192.startsWith('data:image/jpeg')
-    ? 'image/jpeg'
-    : 'image/png';
+  const versionQuery = normalized.updatedAt ? `?v=${encodeURIComponent(normalized.updatedAt)}` : '';
 
   const appleIconLink = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
   if (appleIconLink) {
-    appleIconLink.href = resolved192;
+    appleIconLink.href = isDefaultMerahManifestIcon(normalized.iconUrl)
+      ? '/apple-touch-icon.png'
+      : `/manifest-icon-192.png${versionQuery}`;
   }
 
-  // 3. Bangun JSON manifest dinamis & buat Blob URL baru
-  const dynamicManifest = {
-    id: `${origin}/`,
-    name: normalized.appName,
-    short_name: normalized.appName.slice(0, 24),
-    description: 'Aplikasi System Kasir POS & Manajemen Multi Cabang',
-    start_url: `${origin}/`,
-    scope: `${origin}/`,
-    display: 'standalone',
-    orientation: 'portrait',
-    theme_color: normalized.themeColor,
-    background_color: '#FFF5F0',
-    lang: 'id',
-    icons: [
-      {
-        src: resolved192,
-        sizes: '192x192',
-        type: iconMime,
-        purpose: 'any',
-      },
-      {
-        src: resolved512,
-        sizes: '512x512',
-        type: iconMime,
-        purpose: 'any',
-      },
-      {
-        src: resolved512,
-        sizes: '512x512',
-        type: iconMime,
-        purpose: 'maskable',
-      },
-    ],
-  };
-
-  const manifestBlob = new Blob([JSON.stringify(dynamicManifest)], {
-    type: 'application/manifest+json',
-  });
-  const nextBlobUrl = URL.createObjectURL(manifestBlob);
-
-  // 4. Ganti tag <link rel="manifest"> dengan Blob URL baru agar Chrome langsung membaca icon & nama baru
-  const existingManifestLinks = document.querySelectorAll<HTMLLinkElement>('link[rel="manifest"]');
-  existingManifestLinks.forEach((el) => el.remove());
-
-  const newManifestLink = document.createElement('link');
-  newManifestLink.rel = 'manifest';
-  newManifestLink.href = nextBlobUrl;
-  document.head.appendChild(newManifestLink);
-
-  if (activeManifestBlobUrl) {
-    const previousBlobUrl = activeManifestBlobUrl;
-    window.setTimeout(() => {
-      URL.revokeObjectURL(previousBlobUrl);
-    }, 15000);
+  // 2. Pastikan <link rel="manifest"> selalu mengarah ke /manifest.webmanifest
+  const targetHref = `/manifest.webmanifest${versionQuery}`;
+  let manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+  if (!manifestLink) {
+    manifestLink = document.createElement('link');
+    manifestLink.rel = 'manifest';
+    manifestLink.href = targetHref;
+    document.head.appendChild(manifestLink);
+  } else if (manifestLink.getAttribute('href') !== targetHref) {
+    manifestLink.setAttribute('href', targetHref);
   }
-  activeManifestBlobUrl = nextBlobUrl;
 }

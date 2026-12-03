@@ -318,9 +318,9 @@ export default function App() {
     syncDocumentBranding(appSettings);
   }, [appSettings]);
 
-  // Apply Dynamic PWA Manifest (membuat Blob URL manifest dari Setting Manifest tanpa mengubah header dalam app)
+  // Sinkronkan tag <link rel="manifest"> & meta install ke Setting Manifest tanpa mengubah header dalam app
   useEffect(() => {
-    void syncManifestSettingsToDocument(manifestSettings);
+    syncManifestSettingsToDocument(manifestSettings);
   }, [manifestSettings]);
 
   // Realtime Firestore synchronization for all data (AUTO-SEED PERMANENTLY DISABLED)
@@ -885,7 +885,7 @@ export default function App() {
     const saved = await firestoreSaveManifestSettings(nextManifest);
     setManifestSettings(saved);
     saveToStorage(STORAGE_KEYS.MANIFEST_SETTINGS, saved);
-    await syncManifestSettingsToDocument(saved);
+    syncManifestSettingsToDocument(saved);
   };
 
   // Requirement 3: Permanent Audit Log Handler (anti-fraud, read-only)
