@@ -52,6 +52,7 @@ import {
   DEFAULT_MANIFEST_APP_NAME,
   DEFAULT_MANIFEST_SETTINGS,
   DEFAULT_MANIFEST_THEME_COLOR,
+  DEFAULT_SPLASH_ICON_URL,
   MANIFEST_ICON_PRESETS,
   MANIFEST_THEME_COLOR_PRESETS,
   isValidHexColor,
@@ -104,6 +105,9 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
   const [draftManifestIconUrl, setDraftManifestIconUrl] = useState<string>(
     manifestSettings.iconUrl || DEFAULT_MANIFEST_SETTINGS.iconUrl
   );
+  const [draftManifestSplashIconUrl, setDraftManifestSplashIconUrl] = useState<string>(
+    manifestSettings.splashIconUrl || DEFAULT_SPLASH_ICON_URL
+  );
   const [draftManifestColor, setDraftManifestColor] = useState<string>(
     manifestSettings.themeColor || DEFAULT_MANIFEST_THEME_COLOR
   );
@@ -111,11 +115,14 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
     manifestSettings.themeColor || DEFAULT_MANIFEST_THEME_COLOR
   );
   const [isUploadingManifestIcon, setIsUploadingManifestIcon] = useState(false);
+  const [isUploadingManifestSplashIcon, setIsUploadingManifestSplashIcon] = useState(false);
   const [isSavingManifest, setIsSavingManifest] = useState(false);
   const [manifestUploadInfo, setManifestUploadInfo] = useState<string>('');
+  const [manifestSplashUploadInfo, setManifestSplashUploadInfo] = useState<string>('');
   const [manifestJustSaved, setManifestJustSaved] = useState(false);
   const [rasterizedPresetMap, setRasterizedPresetMap] = useState<Record<string, string>>({});
   const manifestFileInputRef = useRef<HTMLInputElement | null>(null);
+  const manifestSplashFileInputRef = useRef<HTMLInputElement | null>(null);
   const { isInstallable, isInstalled, install: triggerPwaInstall } = usePWAInstall();
 
   useEffect(() => {
@@ -141,12 +148,19 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
   useEffect(() => {
     const cleanName = manifestSettings.appName || DEFAULT_MANIFEST_APP_NAME;
     const cleanIcon = manifestSettings.iconUrl || DEFAULT_MANIFEST_SETTINGS.iconUrl;
+    const cleanSplashIcon = manifestSettings.splashIconUrl || DEFAULT_SPLASH_ICON_URL;
     const cleanColor = manifestSettings.themeColor || DEFAULT_MANIFEST_THEME_COLOR;
     setDraftManifestName(cleanName);
     setDraftManifestIconUrl(cleanIcon);
+    setDraftManifestSplashIconUrl(cleanSplashIcon);
     setDraftManifestColor(cleanColor);
     setDraftManifestColorInput(cleanColor);
-  }, [manifestSettings.appName, manifestSettings.iconUrl, manifestSettings.themeColor]);
+  }, [
+    manifestSettings.appName,
+    manifestSettings.iconUrl,
+    manifestSettings.splashIconUrl,
+    manifestSettings.themeColor,
+  ]);
 
   // Brand & Logo draft state
   const [draftNamaUsaha, setDraftNamaUsaha] = useState(appSettings.namaUsaha);
@@ -411,6 +425,34 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
     }
   };
 
+  const handleManifestSplashIconFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setStatusMessage(null);
+    setManifestSplashUploadInfo('');
+    setIsUploadingManifestSplashIcon(true);
+    try {
+      const { url, source } = await uploadManifestIcon(file);
+      setDraftManifestSplashIconUrl(url);
+      setManifestSplashUploadInfo(
+        source === 'storage'
+          ? `Icon splash "${file.name}" berhasil diunggah. Klik "Simpan Setting Manifest" untuk menerapkan.`
+          : `Icon splash "${file.name}" siap disimpan.`
+      );
+    } catch (err: any) {
+      setStatusMessage({
+        type: 'error',
+        text: err?.message || 'Gagal mengunggah icon splash screen dari galeri.',
+      });
+    } finally {
+      setIsUploadingManifestSplashIcon(false);
+      if (manifestSplashFileInputRef.current) {
+        manifestSplashFileInputRef.current.value = '';
+      }
+    }
+  };
+
   const handleSaveManifestForm = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = draftManifestName.trim();
@@ -425,7 +467,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
     if (!isValidHexColor(cleanHex)) {
       setStatusMessage({
         type: 'error',
-        text: 'Kode warna tema harus format HEX yang valid (contoh: #D92D20).',
+        text: 'Kode warna tema harus format HEX yang valid (contoh: #EA580B).',
       });
       return;
     }
@@ -442,15 +484,18 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
         }
       }
 
+      const splashIconUrlToSave = draftManifestSplashIconUrl || DEFAULT_SPLASH_ICON_URL;
+
       await onSaveManifestSettings({
         appName: cleanName,
         iconUrl: iconUrlToSave,
+        splashIconUrl: splashIconUrlToSave,
         themeColor: cleanHex,
         updatedAt: new Date().toISOString(),
       });
       setManifestJustSaved(true);
       const msg =
-        'Berhasil disimpan ke Setting Manifest. Klik tombol "Instal Aplikasi" jika tersedia (atau hapus aplikasi lama lalu muat ulang Chrome agar prompt instalasi muncul).';
+        'Berhasil disimpan ke Setting Manifest. Icon Home Screen & Icon Splash Screen terpisah sudah diperbarui.';
       setStatusMessage({ type: 'success', text: msg });
       showSuccessToast('Setting Manifest Disimpan', msg);
     } catch (err: any) {
@@ -646,26 +691,25 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
             </p>
           </div>
 
-          {/* 2. ICON APLIKASI */}
+          {/* 2. ICON HOME SCREEN HP (MY TELAGA) */}
           <div className="space-y-4 pt-2 border-t border-slate-100 dark:border-slate-800">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <div className="text-xs font-black tracking-wide uppercase text-slate-800 dark:text-slate-100">
-                  2. ICON APLIKASI
+                  2. ICON HOME SCREEN HP (MY TELAGA)
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  Upload foto icon dari galeri HP atau pilih salah satu dari 6 icon bawaan.
+                  Logo utama yang tampil di layar utama HP setelah aplikasi di-install (tetap memakai logo My Telaga).
                 </p>
               </div>
               <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-3 py-1 rounded-xl self-start sm:self-auto">
-                {activeManifestPreset ? `Preset: ${activeManifestPreset.label}` : 'Icon Upload Kustom'}
+                {activeManifestPreset ? `Preset: ${activeManifestPreset.label}` : 'Logo Home Screen Aktif'}
               </span>
             </div>
 
             <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5 p-5 rounded-3xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
-              {/* Preview Icon Besar Bentuk Kotak Rounded */}
               <div className="relative shrink-0">
-                <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-3xl overflow-hidden bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-600 shadow-lg flex items-center justify-center">
+                <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl overflow-hidden bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-600 shadow-lg flex items-center justify-center">
                   <img
                     src={draftManifestIconUrl || DEFAULT_MANIFEST_SETTINGS.iconUrl}
                     alt={`Icon ${safeManifestName}`}
@@ -675,7 +719,6 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
                 </div>
               </div>
 
-              {/* Tombol Upload Icon dari Galeri HP -> Firebase Storage */}
               <div className="space-y-3 flex-1 min-w-0">
                 <input
                   ref={manifestFileInputRef}
@@ -703,7 +746,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
                     ) : (
                       <>
                         <Upload className="w-4 h-4" />
-                        <span>Upload Icon</span>
+                        <span>Ganti Icon Home Screen</span>
                       </>
                     )}
                   </label>
@@ -730,15 +773,15 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
                   </p>
                 )}
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                  Pilih gambar dari galeri HP (PNG, JPG, WebP). Icon diunggah ke Firebase Storage dan URL-nya disinkronkan ke seluruh HP kasir.
+                  Icon ini khusus digunakan pada shortcut Layar Utama HP (My Telaga).
                 </p>
               </div>
             </div>
 
-            {/* 6 Pilihan Icon Bawaan */}
+            {/* Pilihan Icon Bawaan */}
             <div className="space-y-2.5">
               <div className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
-                Pilihan Icon Bawaan (6 Warna)
+                Pilihan Icon Bawaan Home Screen
               </div>
               <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
                 {MANIFEST_ICON_PRESETS.map((preset) => {
@@ -781,15 +824,106 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
             </div>
           </div>
 
-          {/* 3. WARNA TEMA */}
+          {/* 3. ICON SPLASH SCREEN PWA (SAAT DIBUKA) */}
           <div className="space-y-4 pt-2 border-t border-slate-100 dark:border-slate-800">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <div className="text-xs font-black tracking-wide uppercase text-slate-800 dark:text-slate-100">
-                  3. WARNA TEMA
+                  3. ICON SPLASH SCREEN PWA (SAAT DIBUKA)
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  Pilih warna status bar &amp; tema aplikasi PWA. Default: <strong>#EA580B</strong>.
+                  Terpisah dari icon Home Screen. Default kotak solid warna <strong>#EA580B</strong> tanpa logo agar saat dibuka tampil layar oranye polos.
+                </p>
+              </div>
+              <span className="text-[11px] font-bold text-orange-700 dark:text-orange-300 bg-orange-50 dark:bg-orange-950/50 border border-orange-200 dark:border-orange-800 px-3 py-1 rounded-xl self-start sm:self-auto">
+                {draftManifestSplashIconUrl === DEFAULT_SPLASH_ICON_URL
+                  ? 'Kotak Solid #EA580B (Polos)'
+                  : 'Splash Icon Kustom'}
+              </span>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5 p-5 rounded-3xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+              <div className="relative shrink-0">
+                <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl overflow-hidden bg-[#EA580B] border-2 border-slate-200 dark:border-slate-600 shadow-lg flex items-center justify-center">
+                  <img
+                    src={draftManifestSplashIconUrl || DEFAULT_SPLASH_ICON_URL}
+                    alt="Icon Splash Screen PWA"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-3 flex-1 min-w-0">
+                <input
+                  ref={manifestSplashFileInputRef}
+                  id="manifest-splash-icon-upload"
+                  type="file"
+                  accept="image/*"
+                  onChange={handleManifestSplashIconFileChange}
+                  disabled={isUploadingManifestSplashIcon || isSavingManifest}
+                  className="sr-only"
+                />
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftManifestSplashIconUrl(DEFAULT_SPLASH_ICON_URL);
+                      setManifestSplashUploadInfo('Icon Splash Screen diset ke kotak solid warna #EA580B polos tanpa logo.');
+                    }}
+                    className={`px-4 py-2.5 font-extrabold text-xs rounded-2xl border transition cursor-pointer flex items-center gap-2 ${
+                      draftManifestSplashIconUrl === DEFAULT_SPLASH_ICON_URL
+                        ? 'bg-[#EA580B] text-white border-[#EA580B] shadow-md'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>Kotak Solid #EA580B (Tanpa Logo)</span>
+                  </button>
+
+                  <label
+                    htmlFor={isUploadingManifestSplashIcon || isSavingManifest ? undefined : 'manifest-splash-icon-upload'}
+                    className={`px-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs rounded-2xl inline-flex items-center gap-2 transition select-none ${
+                      isUploadingManifestSplashIcon || isSavingManifest
+                        ? 'opacity-60 pointer-events-none'
+                        : 'cursor-pointer'
+                    }`}
+                  >
+                    {isUploadingManifestSplashIcon ? (
+                      <>
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                        <span>Mengunggah...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="w-4 h-4" />
+                        <span>Upload Splash Kustom</span>
+                      </>
+                    )}
+                  </label>
+                </div>
+
+                {manifestSplashUploadInfo && (
+                  <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{manifestSplashUploadInfo}</span>
+                  </p>
+                )}
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                  Dipisahkan di manifest sebagai icon 512x512 khusus layar pembuka agar layar Home Screen tetap menampilkan logo bulet My Telaga.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* 4. WARNA TEMA & BACKGROUND MANIFEST */}
+          <div className="space-y-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-black tracking-wide uppercase text-slate-800 dark:text-slate-100">
+                  4. WARNA TEMA &amp; BACKGROUND MANIFEST
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  Warna <code>background_color</code> dan <code>theme_color</code> pada manifest. Default: <strong>#EA580B</strong>.
                 </p>
               </div>
               {safeManifestColor !== DEFAULT_MANIFEST_THEME_COLOR && (
@@ -856,7 +990,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
                 </div>
               </div>
 
-              {/* Pratinjau Icon & Nama di Layar Utama HP (Luar Aplikasi) */}
+              {/* Pratinjau Ganda: Icon Home Screen HP & Splash Screen */}
               <div className="lg:col-span-5 rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 shadow-xs bg-slate-900 text-white">
                 <div className="relative h-6 flex items-center justify-between px-3 text-[10px] font-mono">
                   <svg
@@ -870,21 +1004,38 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
                   <span className="relative z-10 font-bold text-white/95">Status Bar HP</span>
                   <span className="relative z-10 text-white/90">{safeManifestColor}</span>
                 </div>
-                <div className="p-4 flex flex-col items-center justify-center gap-2 bg-gradient-to-b from-slate-800 to-slate-950">
-                  <div className="w-14 h-14 rounded-2xl overflow-hidden bg-white shadow-lg ring-1 ring-white/20">
-                    <img
-                      src={draftManifestIconUrl || DEFAULT_MANIFEST_SETTINGS.iconUrl}
-                      alt={safeManifestName}
-                      className="w-full h-full object-cover"
-                    />
+                <div className="p-4 grid grid-cols-2 gap-3 bg-gradient-to-b from-slate-800 to-slate-950">
+                  <div className="flex flex-col items-center justify-center gap-1.5">
+                    <div className="w-12 h-12 rounded-2xl overflow-hidden bg-white shadow-lg ring-1 ring-white/20">
+                      <img
+                        src={draftManifestIconUrl || DEFAULT_MANIFEST_SETTINGS.iconUrl}
+                        alt={safeManifestName}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="text-[10px] font-bold text-white text-center truncate max-w-[110px]">
+                      {safeManifestName}
+                    </div>
+                    <span className="text-[9px] text-slate-300">Home Screen HP</span>
                   </div>
-                  <div className="text-[11px] font-bold text-white text-center max-w-[140px] truncate">
-                    {safeManifestName}
+
+                  <div className="flex flex-col items-center justify-center gap-1.5 border-l border-slate-700 pl-3">
+                    <div className="w-12 h-12 rounded-2xl overflow-hidden bg-[#EA580B] shadow-lg ring-1 ring-white/20">
+                      <img
+                        src={draftManifestSplashIconUrl || DEFAULT_SPLASH_ICON_URL}
+                        alt="Splash Awal"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="text-[10px] font-bold text-white text-center truncate max-w-[110px]">
+                      Polos {safeManifestColor}
+                    </div>
+                    <span className="text-[9px] text-slate-300">Splash PWA Awal</span>
                   </div>
                 </div>
                 <div className="px-3.5 py-2 text-[11px] text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-900 flex items-center gap-1.5 border-t border-slate-200 dark:border-slate-800">
                   <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                  <span>Pratinjau Icon &amp; Nama di Layar Utama HP</span>
+                  <span>Pratinjau Home Screen vs Splash PWA</span>
                 </div>
               </div>
             </div>
@@ -936,7 +1087,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
                 )}
                 <button
                   type="submit"
-                  disabled={isSavingManifest || isUploadingManifestIcon}
+                  disabled={isSavingManifest || isUploadingManifestIcon || isUploadingManifestSplashIcon}
                   className="w-full sm:w-auto px-6 py-3 brand-gradient hover:opacity-95 disabled:opacity-60 text-white font-extrabold rounded-2xl shadow-lg flex items-center justify-center gap-2 cursor-pointer transition active:scale-95 text-xs"
                 >
                   {isSavingManifest ? (

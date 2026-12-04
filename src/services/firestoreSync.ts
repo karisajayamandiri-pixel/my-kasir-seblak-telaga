@@ -1303,6 +1303,7 @@ export async function firestoreSaveManifestSettings(settings: ManifestSettings):
   const payload = normalizeManifestSettings({
     appName: settings.appName,
     iconUrl: settings.iconUrl,
+    splashIconUrl: settings.splashIconUrl,
     themeColor: settings.themeColor,
     updatedAt: new Date().toISOString(),
   });
@@ -1312,6 +1313,7 @@ export async function firestoreSaveManifestSettings(settings: ManifestSettings):
       sanitizeForFirestore({
         appName: payload.appName,
         iconUrl: payload.iconUrl,
+        splashIconUrl: payload.splashIconUrl,
         themeColor: payload.themeColor,
         updatedAt: payload.updatedAt,
       }),

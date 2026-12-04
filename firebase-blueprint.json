@@ -356,8 +356,9 @@
       "type": "object",
       "properties": {
         "appName": { "type": "string", "description": "Nama aplikasi PWA (default: My Telaga)" },
-        "iconUrl": { "type": "string", "description": "URL icon aplikasi dari Firebase Storage atau preset bawaan" },
-        "themeColor": { "type": "string", "description": "Kode hex warna tema PWA (default: #D92D20)" },
+        "iconUrl": { "type": "string", "description": "URL/DataURL icon Home Screen HP dari Firebase Storage atau upload galeri" },
+        "splashIconUrl": { "type": "string", "description": "URL/DataURL icon Splash Screen PWA (default: kotak solid #EA580B tanpa logo)" },
+        "themeColor": { "type": "string", "description": "Kode hex warna tema & background PWA (default: #EA580B)" },
         "updatedAt": { "type": "string", "description": "Timestamp ISO update terakhir" }
       },
       "required": ["appName", "iconUrl", "themeColor", "updatedAt"]

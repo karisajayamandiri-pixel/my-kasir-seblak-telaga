@@ -8,6 +8,13 @@ function buildPresetIconDataUrl(bgTop: string, bgBottom: string, accentHex: stri
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
+export function buildSolidColorIconDataUrl(bgHex: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="${bgHex}"/></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+export const DEFAULT_SPLASH_ICON_URL = buildSolidColorIconDataUrl(DEFAULT_MANIFEST_THEME_COLOR);
+
 export interface ManifestIconPreset {
   id: string;
   label: string;
@@ -55,6 +62,7 @@ export const MANIFEST_ICON_PRESETS: ManifestIconPreset[] = [
 ];
 
 export const MANIFEST_THEME_COLOR_PRESETS: { label: string; hex: string }[] = [
+  { label: 'Oranye Polos', hex: '#EA580B' },
   { label: 'Merah', hex: '#D92D20' },
   { label: 'Oranye', hex: '#EA580C' },
   { label: 'Hitam', hex: '#0F172A' },
@@ -66,6 +74,7 @@ export const MANIFEST_THEME_COLOR_PRESETS: { label: string; hex: string }[] = [
 export const DEFAULT_MANIFEST_SETTINGS: ManifestSettings = {
   appName: DEFAULT_MANIFEST_APP_NAME,
   iconUrl: MANIFEST_ICON_PRESETS[0].iconUrl,
+  splashIconUrl: DEFAULT_SPLASH_ICON_URL,
   themeColor: DEFAULT_MANIFEST_THEME_COLOR,
   updatedAt: '',
 };
@@ -80,12 +89,14 @@ export function normalizeManifestSettings(
 ): ManifestSettings {
   const cleanName = (raw?.appName || DEFAULT_MANIFEST_APP_NAME).trim() || DEFAULT_MANIFEST_APP_NAME;
   const cleanIcon = (raw?.iconUrl || DEFAULT_MANIFEST_SETTINGS.iconUrl).trim() || DEFAULT_MANIFEST_SETTINGS.iconUrl;
+  const cleanSplashIcon = (raw?.splashIconUrl || DEFAULT_SPLASH_ICON_URL).trim() || DEFAULT_SPLASH_ICON_URL;
   const rawColor = (raw?.themeColor || DEFAULT_MANIFEST_THEME_COLOR).trim().toUpperCase();
   const cleanColor = isValidHexColor(rawColor) ? rawColor : DEFAULT_MANIFEST_THEME_COLOR;
 
   return {
     appName: cleanName,
     iconUrl: cleanIcon,
+    splashIconUrl: cleanSplashIcon,
     themeColor: cleanColor,
     updatedAt: raw?.updatedAt || '',
   };
@@ -122,7 +133,7 @@ export function isDefaultMerahManifestIcon(iconUrl?: string): boolean {
 
 /**
  * Menjaga tag <link rel="manifest"> selalu mengarah ke API dinamis /api/manifest
- * yang membaca langsung data terbaru Pengaturan > Setting Manifest di Firestore.
+ * serta memisahkan icon Home Screen (role=home) dan icon Splash Screen (role=splash).
  */
 export function syncManifestSettingsToDocument(
   settings: ManifestSettings,
@@ -132,24 +143,35 @@ export function syncManifestSettingsToDocument(
 
   const normalized = normalizeManifestSettings(settings);
 
-  // 1. Meta theme-color & iOS install metadata (di luar UI aplikasi)
+  // 1. Meta theme-color & iOS install metadata
   let themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (!themeMeta) {
     themeMeta = document.createElement('meta');
     themeMeta.name = 'theme-color';
     document.head.appendChild(themeMeta);
   }
-  themeMeta.content = normalized.themeColor;
+  themeMeta.content = normalized.themeColor || DEFAULT_MANIFEST_THEME_COLOR;
 
   const appleTitle = document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-title"]');
   if (appleTitle) appleTitle.content = normalized.appName;
 
   const versionQuery = normalized.updatedAt ? `&v=${encodeURIComponent(normalized.updatedAt)}` : '';
-  const dynamicIconHref = `/api/manifest-icon?size=192${versionQuery}`;
+  const homeIconHref = `/api/manifest-icon?role=home&size=192${versionQuery}`;
+  const splashStartupHref = `/api/manifest-icon?role=splash&size=512${versionQuery}`;
 
   const appleIconLink = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
-  if (appleIconLink && appleIconLink.getAttribute('href') !== dynamicIconHref) {
-    appleIconLink.setAttribute('href', dynamicIconHref);
+  if (appleIconLink && appleIconLink.getAttribute('href') !== homeIconHref) {
+    appleIconLink.setAttribute('href', homeIconHref);
+  }
+
+  let appleStartupLink = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-startup-image"]');
+  if (!appleStartupLink) {
+    appleStartupLink = document.createElement('link');
+    appleStartupLink.rel = 'apple-touch-startup-image';
+    appleStartupLink.href = splashStartupHref;
+    document.head.appendChild(appleStartupLink);
+  } else if (appleStartupLink.getAttribute('href') !== splashStartupHref) {
+    appleStartupLink.setAttribute('href', splashStartupHref);
   }
 
   // 2. Pastikan <link rel="manifest"> selalu menunjuk ke /api/manifest (dengan ?branch jika cabang spesifik)

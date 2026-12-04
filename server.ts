@@ -28,9 +28,10 @@ async function startServer() {
     await serveDynamicManifest(res, true, branchId);
   });
 
-  app.get('/manifest.json', (_req: Request, res: Response) => {
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.redirect(302, '/api/manifest');
+  app.get('/manifest.json', async (req: Request, res: Response) => {
+    const rawBranch = Array.isArray(req.query?.branch) ? req.query.branch[0] : req.query?.branch;
+    const branchId = typeof rawBranch === 'string' ? rawBranch : null;
+    await serveDynamicManifest(res, true, branchId);
   });
 
   app.get(
@@ -40,6 +41,9 @@ async function startServer() {
       '/manifest-icon-512.png',
       '/pwa-192x192.png',
       '/pwa-512x512.png',
+      '/pwa-maskable-192x192.png',
+      '/pwa-maskable-512x512.png',
+      '/apple-touch-icon.png',
       '/manifest-icon',
     ],
     async (req: Request, res: Response) => {

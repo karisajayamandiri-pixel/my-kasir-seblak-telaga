@@ -504,6 +504,7 @@ export interface AppSettings {
 export interface ManifestSettings {
   appName: string;
   iconUrl: string;
+  splashIconUrl?: string;
   themeColor: string;
   updatedAt: string;
 }
