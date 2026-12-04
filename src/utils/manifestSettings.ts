@@ -9,8 +9,21 @@ function buildPresetIconDataUrl(bgTop: string, bgBottom: string, accentHex: stri
 }
 
 export function buildSolidColorIconDataUrl(bgHex: string): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="${bgHex}"/></svg>`;
+  const cleanHex = isValidHexColor(bgHex) ? bgHex.trim().toUpperCase() : DEFAULT_MANIFEST_THEME_COLOR;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="${cleanHex}"/></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+export function isSolidColorIconSvg(url?: string): boolean {
+  const clean = (url || '').trim();
+  if (!clean) return true;
+  if (!clean.startsWith('data:image/svg+xml')) return false;
+  try {
+    const decoded = decodeURIComponent(clean);
+    return /<rect width="512" height="512" fill="#[0-9a-fA-F]{6}"\s*\/>/.test(decoded);
+  } catch {
+    return false;
+  }
 }
 
 export const DEFAULT_SPLASH_ICON_URL = buildSolidColorIconDataUrl(DEFAULT_MANIFEST_THEME_COLOR);

@@ -114,17 +114,18 @@ export function isDefaultPresetSvgOrEmpty(iconUrl: string): boolean {
   return false;
 }
 
-function isSolidOrangeSplashSvg(iconUrl: string): boolean {
-  if (!iconUrl) return true;
+function extractSolidColorHexFromSvg(iconUrl: string): string | null {
+  if (!iconUrl) return DEFAULT_MANIFEST_THEME_COLOR;
   if (iconUrl.startsWith('data:image/svg+xml')) {
     try {
       const decoded = decodeURIComponent(iconUrl);
-      return decoded.includes('<rect width="512" height="512" fill="#EA580B"');
+      const match = decoded.match(/<rect width="512" height="512" fill="(#[0-9a-fA-F]{6})"\s*\/>/);
+      return match ? match[1].toUpperCase() : null;
     } catch {
-      return false;
+      return null;
     }
   }
-  return false;
+  return null;
 }
 
 interface FirestoreRestDoc {
@@ -148,13 +149,14 @@ interface FirestoreSplashRestDoc {
 let cachedManifest: { data: ManifestSettingsDoc; fetchedAt: number } | null = null;
 const cachedSplashBgMap = new Map<string, { color: string | null; fetchedAt: number }>();
 const iconPngCache = new Map<string, Buffer>();
-const solidIconPngCache = new Map<number, Buffer>();
+const solidIconPngCache = new Map<string, Buffer>();
 const CACHE_TTL_MS = 1000;
 
 export function clearManifestCache() {
   cachedManifest = null;
   cachedSplashBgMap.clear();
   iconPngCache.clear();
+  solidIconPngCache.clear();
 }
 
 export async function getLiveManifestSettings(forceRefresh = false): Promise<ManifestSettingsDoc> {
@@ -286,16 +288,21 @@ export function buildDynamicManifestJson(
   settings: ManifestSettingsDoc,
   _splashBackgroundColor?: string | null
 ) {
+  const resolvedThemeColor = isValidHexColor(settings.themeColor)
+    ? settings.themeColor.toUpperCase()
+    : DEFAULT_MANIFEST_THEME_COLOR;
+
   const homeVersionToken = encodeURIComponent(
     settings.updatedAt || (settings.iconUrl ? computeShortHash(settings.iconUrl) : 'home-default')
   );
+  const solidHex = extractSolidColorHexFromSvg(settings.splashIconUrl);
   const splashVersionToken = encodeURIComponent(
-    isSolidOrangeSplashSvg(settings.splashIconUrl)
-      ? 'solid-ea580b'
+    solidHex
+      ? `solid-${solidHex.slice(1).toLowerCase()}`
       : settings.updatedAt || computeShortHash(settings.splashIconUrl)
   );
 
-  // Separate Home Screen HP icon (role=home, 192x192) & Splash Screen icon (role=splash, 512x512 solid #EA580B)
+  // Separate App Install Icon (role=home, 192x192) & Splash Screen Icon (role=splash, 512x512 solid #EA580B or custom)
   const icons = [
     {
       src: `/api/manifest-icon?role=home&size=192&v=${homeVersionToken}`,
@@ -326,8 +333,8 @@ export function buildDynamicManifestJson(
     scope: '/',
     display: 'standalone',
     orientation: 'portrait',
-    background_color: DEFAULT_MANIFEST_THEME_COLOR,
-    theme_color: DEFAULT_MANIFEST_THEME_COLOR,
+    background_color: resolvedThemeColor,
+    theme_color: resolvedThemeColor,
     lang: 'id',
     icons,
   };
@@ -402,20 +409,35 @@ export async function resolveIconUrlToPngBuffer(
   return pngBuffer;
 }
 
-async function getSolidOrangePngBuffer(size: 192 | 512): Promise<Buffer> {
-  const existing = solidIconPngCache.get(size);
+function hexToRgbChannels(hex: string): { r: number; g: number; b: number; alpha: number } {
+  const clean = isValidHexColor(hex) ? hex.trim().slice(1) : 'EA580B';
+  return {
+    r: parseInt(clean.slice(0, 2), 16),
+    g: parseInt(clean.slice(2, 4), 16),
+    b: parseInt(clean.slice(4, 6), 16),
+    alpha: 1,
+  };
+}
+
+async function getSolidColorPngBuffer(
+  size: 192 | 512,
+  hex = DEFAULT_MANIFEST_THEME_COLOR
+): Promise<Buffer> {
+  const cleanHex = isValidHexColor(hex) ? hex.trim().toUpperCase() : DEFAULT_MANIFEST_THEME_COLOR;
+  const cacheKey = `${size}:${cleanHex}`;
+  const existing = solidIconPngCache.get(cacheKey);
   if (existing) return existing;
   const buf = await sharp({
     create: {
       width: size,
       height: size,
       channels: 4,
-      background: { r: 234, g: 88, b: 11, alpha: 1 }, // #EA580B solid opaque
+      background: hexToRgbChannels(cleanHex),
     },
   })
     .png()
     .toBuffer();
-  solidIconPngCache.set(size, buf);
+  solidIconPngCache.set(cacheKey, buf);
   return buf;
 }
 
@@ -455,13 +477,14 @@ export async function serveDynamicManifestIcon(req: MinimalRequest, res: Minimal
 
   if (inferredRole === 'splash') {
     const splashSource = settings.splashIconUrl || DEFAULT_SOLID_SPLASH_ICON_URL;
-    if (!isSolidOrangeSplashSvg(splashSource) && !splashSource.startsWith('/')) {
+    const solidHex = extractSolidColorHexFromSvg(splashSource);
+    if (!solidHex && !splashSource.startsWith('/')) {
       try {
         const customSplashBuf = await resolveIconUrlToPngBuffer(
           splashSource,
           size,
           false,
-          DEFAULT_MANIFEST_THEME_COLOR,
+          settings.themeColor || DEFAULT_MANIFEST_THEME_COLOR,
           `splash:${settings.updatedAt}`
         );
         if (customSplashBuf && customSplashBuf.length > 0) {
@@ -476,7 +499,10 @@ export async function serveDynamicManifestIcon(req: MinimalRequest, res: Minimal
     }
 
     try {
-      const solidBuf = await getSolidOrangePngBuffer(size);
+      const solidBuf = await getSolidColorPngBuffer(
+        size,
+        solidHex || settings.themeColor || DEFAULT_MANIFEST_THEME_COLOR
+      );
       res.setHeader('Content-Type', 'image/png');
       res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
       res.status(200).send(solidBuf);
@@ -497,7 +523,7 @@ export async function serveDynamicManifestIcon(req: MinimalRequest, res: Minimal
     }
   }
 
-  // role === 'home' -> Icon Home Screen HP (My Telaga logo bulet dari Firestore settings/manifest.iconUrl)
+  // role === 'home' -> Icon Aplikasi untuk Instal HP (My Telaga logo dari Firestore settings/manifest.iconUrl)
   const homeSource = settings.iconUrl;
   if (homeSource && !homeSource.startsWith('/pwa-') && !homeSource.startsWith('/manifest-icon-')) {
     try {
@@ -519,7 +545,7 @@ export async function serveDynamicManifestIcon(req: MinimalRequest, res: Minimal
     }
   }
 
-  const solidFallback = await getSolidOrangePngBuffer(size).catch(() => null);
+  const solidFallback = await getSolidColorPngBuffer(size, DEFAULT_MANIFEST_THEME_COLOR).catch(() => null);
   if (solidFallback) {
     res.setHeader('Content-Type', 'image/png');
     res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');

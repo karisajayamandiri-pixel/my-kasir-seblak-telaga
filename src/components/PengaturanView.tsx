@@ -55,6 +55,8 @@ import {
   DEFAULT_SPLASH_ICON_URL,
   MANIFEST_ICON_PRESETS,
   MANIFEST_THEME_COLOR_PRESETS,
+  buildSolidColorIconDataUrl,
+  isSolidColorIconSvg,
   isValidHexColor,
   rasterizeSvgDataUrlToPng,
 } from '../utils/manifestSettings';
@@ -691,380 +693,346 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
             </p>
           </div>
 
-          {/* 2. ICON HOME SCREEN HP (MY TELAGA) */}
+          {/* 2 TAMPILAN ICON PWA: 1. ICON APLIKASI BUAT DI-INSTAL & 2. BACKGROUND / ICON SPLASH SCREEN */}
           <div className="space-y-4 pt-2 border-t border-slate-100 dark:border-slate-800">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <div className="text-xs font-black tracking-wide uppercase text-slate-800 dark:text-slate-100">
-                  2. ICON HOME SCREEN HP (MY TELAGA)
+                  2. PENGATURAN 2 TAMPILAN ICON PWA
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  Logo utama yang tampil di layar utama HP setelah aplikasi di-install (tetap memakai logo My Telaga).
-                </p>
-              </div>
-              <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-3 py-1 rounded-xl self-start sm:self-auto">
-                {activeManifestPreset ? `Preset: ${activeManifestPreset.label}` : 'Logo Home Screen Aktif'}
-              </span>
-            </div>
-
-            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5 p-5 rounded-3xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
-              <div className="relative shrink-0">
-                <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl overflow-hidden bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-600 shadow-lg flex items-center justify-center">
-                  <img
-                    src={draftManifestIconUrl || DEFAULT_MANIFEST_SETTINGS.iconUrl}
-                    alt={`Icon ${safeManifestName}`}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-3 flex-1 min-w-0">
-                <input
-                  ref={manifestFileInputRef}
-                  id="manifest-icon-upload"
-                  type="file"
-                  accept="image/*"
-                  onChange={handleManifestIconFileChange}
-                  disabled={isUploadingManifestIcon || isSavingManifest}
-                  className="sr-only"
-                />
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <label
-                    htmlFor={isUploadingManifestIcon || isSavingManifest ? undefined : 'manifest-icon-upload'}
-                    className={`px-4 py-2.5 bg-slate-900 hover:bg-black dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 text-white font-extrabold text-xs rounded-2xl shadow-md inline-flex items-center gap-2 transition active:scale-95 select-none ${
-                      isUploadingManifestIcon || isSavingManifest
-                        ? 'opacity-60 pointer-events-none'
-                        : 'cursor-pointer'
-                    }`}
-                  >
-                    {isUploadingManifestIcon ? (
-                      <>
-                        <RefreshCw className="w-4 h-4 animate-spin" />
-                        <span>Mengunggah Icon...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Upload className="w-4 h-4" />
-                        <span>Ganti Icon Home Screen</span>
-                      </>
-                    )}
-                  </label>
-
-                  {!activeManifestPreset && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDraftManifestIconUrl(MANIFEST_ICON_PRESETS[0].iconUrl);
-                        setManifestUploadInfo('');
-                      }}
-                      className="px-3.5 py-2.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs rounded-2xl flex items-center gap-1.5 transition cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Kembali ke Icon Bawaan</span>
-                    </button>
-                  )}
-                </div>
-
-                {manifestUploadInfo && (
-                  <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    <span>{manifestUploadInfo}</span>
-                  </p>
-                )}
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                  Icon ini khusus digunakan pada shortcut Layar Utama HP (My Telaga).
+                  Pisahkan <strong>Icon Aplikasi (buat di-instal ada logonya)</strong> dan <strong>Background / Icon Splash Screen (saat dibuka warna #EA580B)</strong>.
                 </p>
               </div>
             </div>
 
-            {/* Pilihan Icon Bawaan */}
-            <div className="space-y-2.5">
-              <div className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
-                Pilihan Icon Bawaan Home Screen
-              </div>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
-                {MANIFEST_ICON_PRESETS.map((preset) => {
-                  const isSelected =
-                    draftManifestIconUrl === preset.iconUrl ||
-                    rasterizedPresetMap[preset.id] === draftManifestIconUrl;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => {
-                        setDraftManifestIconUrl(preset.iconUrl);
-                        setManifestUploadInfo('');
-                      }}
-                      className={`group relative p-3 rounded-2xl border-2 flex flex-col items-center gap-2 transition cursor-pointer ${
-                        isSelected
-                          ? 'border-red-600 bg-red-50/70 dark:bg-red-950/30 shadow-sm'
-                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 hover:border-slate-300 dark:hover:border-slate-600'
-                      }`}
-                    >
-                      <div className="w-16 h-16 rounded-2xl overflow-hidden shadow-xs relative">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* KARTU 1: ICON APLIKASI BUAT DI-INSTAL (ADA LOGONYA + PILIH FILE) */}
+              <div className="p-5 sm:p-6 rounded-3xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex flex-col justify-between gap-5">
+                <div className="space-y-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-black uppercase tracking-wide text-slate-900 dark:text-slate-100">
+                        1. ICON APLIKASI (BUAT DI-INSTAL)
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        Icon berlogo yang muncul saat aplikasi di-instal ke Layar Utama HP.
+                      </p>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-[10px] font-black shrink-0">
+                      Ada Logonya
+                    </span>
+                  </div>
+
+                  {/* Preview Icon Home Screen + Tombol Pilih File */}
+                  <div className="flex items-center gap-4 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                    <div className="flex flex-col items-center gap-1.5 shrink-0">
+                      <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-3xl overflow-hidden bg-white dark:bg-slate-800 border-2 border-slate-200 dark:border-slate-600 shadow-md flex items-center justify-center">
                         <img
-                          src={preset.iconUrl}
-                          alt={`Icon ${preset.label}`}
+                          src={draftManifestIconUrl || DEFAULT_MANIFEST_SETTINGS.iconUrl}
+                          alt={`Icon ${safeManifestName}`}
+                          referrerPolicy="no-referrer"
                           className="w-full h-full object-cover"
                         />
-                        {isSelected && (
-                          <span className="absolute top-1 right-1 w-5 h-5 rounded-full bg-red-600 text-white flex items-center justify-center shadow">
-                            <Check className="w-3 h-3 stroke-[3]" />
-                          </span>
+                      </div>
+                      <span className="text-[10px] font-extrabold text-slate-700 dark:text-slate-300 truncate max-w-[96px]">
+                        {safeManifestName}
+                      </span>
+                    </div>
+
+                    <div className="space-y-2.5 flex-1 min-w-0">
+                      <input
+                        ref={manifestFileInputRef}
+                        id="manifest-icon-upload"
+                        type="file"
+                        accept="image/*"
+                        onChange={handleManifestIconFileChange}
+                        disabled={isUploadingManifestIcon || isSavingManifest}
+                        className="sr-only"
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label
+                          htmlFor={isUploadingManifestIcon || isSavingManifest ? undefined : 'manifest-icon-upload'}
+                          className={`px-4 py-2.5 bg-slate-900 hover:bg-black dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 text-white font-extrabold text-xs rounded-xl shadow-md inline-flex items-center gap-2 transition active:scale-95 select-none ${
+                            isUploadingManifestIcon || isSavingManifest
+                              ? 'opacity-60 pointer-events-none'
+                              : 'cursor-pointer'
+                          }`}
+                        >
+                          {isUploadingManifestIcon ? (
+                            <>
+                              <RefreshCw className="w-4 h-4 animate-spin" />
+                              <span>Mengunggah...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Upload className="w-4 h-4" />
+                              <span>Pilih File</span>
+                            </>
+                          )}
+                        </label>
+
+                        {!activeManifestPreset && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDraftManifestIconUrl(MANIFEST_ICON_PRESETS[0].iconUrl);
+                              setManifestUploadInfo('');
+                            }}
+                            className="px-3 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-[11px] rounded-xl flex items-center gap-1.5 transition cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Reset</span>
+                          </button>
                         )}
                       </div>
-                      <span className="text-[11px] font-extrabold text-slate-800 dark:text-slate-100">
-                        {preset.label}
+
+                      {manifestUploadInfo ? (
+                        <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 flex items-start gap-1.5 leading-snug">
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                          <span>{manifestUploadInfo}</span>
+                        </p>
+                      ) : (
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                          Pilih file PNG/JPG/SVG logo aplikasi (512x512) untuk ikon instal di HP.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Preset ringkas ikon bawaan */}
+                <div className="space-y-2 pt-2 border-t border-slate-200/70 dark:border-slate-700">
+                  <div className="text-[11px] font-extrabold text-slate-600 dark:text-slate-300">
+                    Pilihan Cepat Icon Bawaan
+                  </div>
+                  <div className="grid grid-cols-6 gap-2">
+                    {MANIFEST_ICON_PRESETS.map((preset) => {
+                      const isSelected =
+                        draftManifestIconUrl === preset.iconUrl ||
+                        rasterizedPresetMap[preset.id] === draftManifestIconUrl;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          title={preset.label}
+                          onClick={() => {
+                            setDraftManifestIconUrl(preset.iconUrl);
+                            setManifestUploadInfo('');
+                          }}
+                          className={`relative p-1.5 rounded-xl border-2 flex items-center justify-center transition cursor-pointer ${
+                            isSelected
+                              ? 'border-red-600 bg-red-50 dark:bg-red-950/30 shadow-xs'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-slate-300'
+                          }`}
+                        >
+                          <img
+                            src={preset.iconUrl}
+                            alt={`Icon ${preset.label}`}
+                            className="w-9 h-9 rounded-lg object-cover"
+                          />
+                          {isSelected && (
+                            <span className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-red-600 text-white flex items-center justify-center shadow">
+                              <Check className="w-2.5 h-2.5 stroke-[3]" />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* KARTU 2: BACKGROUND / ICON SPLASH SCREEN SAAT DIBUKA (#EA580B) */}
+              <div className="p-5 sm:p-6 rounded-3xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex flex-col justify-between gap-5">
+                <div className="space-y-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-black uppercase tracking-wide text-slate-900 dark:text-slate-100">
+                        2. BACKGROUND / ICON SPLASH SCREEN (SAAT DIBUKA)
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        Layar awal saat aplikasi dibuka tampil dengan warna / logo oranye <strong>{safeManifestColor}</strong>.
+                      </p>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-xl bg-[#EA580B] text-white text-[10px] font-black shrink-0">
+                      {isSolidColorIconSvg(draftManifestSplashIconUrl)
+                        ? `Oranye ${safeManifestColor}`
+                        : 'File Splash Kustom'}
+                    </span>
+                  </div>
+
+                  {/* Preview Layar Pembuka + Tombol Pilih File & Oranye #EA580B */}
+                  <div className="flex items-center gap-4 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                    <div className="flex flex-col items-center gap-1.5 shrink-0">
+                      <div className="relative w-20 h-24 sm:w-24 sm:h-28 rounded-3xl overflow-hidden border-2 border-slate-200 dark:border-slate-600 shadow-md flex items-center justify-center">
+                        <svg
+                          viewBox="0 0 100 120"
+                          preserveAspectRatio="none"
+                          className="absolute inset-0 w-full h-full"
+                          aria-hidden="true"
+                        >
+                          <rect width="100" height="120" fill={safeManifestColor} />
+                        </svg>
+                        <img
+                          src={draftManifestSplashIconUrl || DEFAULT_SPLASH_ICON_URL}
+                          alt="Splash Screen PWA"
+                          className="relative z-10 w-14 h-14 sm:w-16 sm:h-16 rounded-2xl object-contain"
+                        />
+                      </div>
+                      <span className="text-[10px] font-extrabold text-slate-700 dark:text-slate-300 font-mono">
+                        {safeManifestColor}
                       </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* 3. ICON SPLASH SCREEN PWA (SAAT DIBUKA) */}
-          <div className="space-y-4 pt-2 border-t border-slate-100 dark:border-slate-800">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <div className="text-xs font-black tracking-wide uppercase text-slate-800 dark:text-slate-100">
-                  3. ICON SPLASH SCREEN PWA (SAAT DIBUKA)
-                </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  Terpisah dari icon Home Screen. Default kotak solid warna <strong>#EA580B</strong> tanpa logo agar saat dibuka tampil layar oranye polos.
-                </p>
-              </div>
-              <span className="text-[11px] font-bold text-orange-700 dark:text-orange-300 bg-orange-50 dark:bg-orange-950/50 border border-orange-200 dark:border-orange-800 px-3 py-1 rounded-xl self-start sm:self-auto">
-                {draftManifestSplashIconUrl === DEFAULT_SPLASH_ICON_URL
-                  ? 'Kotak Solid #EA580B (Polos)'
-                  : 'Splash Icon Kustom'}
-              </span>
-            </div>
-
-            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5 p-5 rounded-3xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
-              <div className="relative shrink-0">
-                <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl overflow-hidden bg-[#EA580B] border-2 border-slate-200 dark:border-slate-600 shadow-lg flex items-center justify-center">
-                  <img
-                    src={draftManifestSplashIconUrl || DEFAULT_SPLASH_ICON_URL}
-                    alt="Icon Splash Screen PWA"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-3 flex-1 min-w-0">
-                <input
-                  ref={manifestSplashFileInputRef}
-                  id="manifest-splash-icon-upload"
-                  type="file"
-                  accept="image/*"
-                  onChange={handleManifestSplashIconFileChange}
-                  disabled={isUploadingManifestSplashIcon || isSavingManifest}
-                  className="sr-only"
-                />
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDraftManifestSplashIconUrl(DEFAULT_SPLASH_ICON_URL);
-                      setManifestSplashUploadInfo('Icon Splash Screen diset ke kotak solid warna #EA580B polos tanpa logo.');
-                    }}
-                    className={`px-4 py-2.5 font-extrabold text-xs rounded-2xl border transition cursor-pointer flex items-center gap-2 ${
-                      draftManifestSplashIconUrl === DEFAULT_SPLASH_ICON_URL
-                        ? 'bg-[#EA580B] text-white border-[#EA580B] shadow-md'
-                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600 hover:bg-slate-100'
-                    }`}
-                  >
-                    <Check className="w-4 h-4" />
-                    <span>Kotak Solid #EA580B (Tanpa Logo)</span>
-                  </button>
-
-                  <label
-                    htmlFor={isUploadingManifestSplashIcon || isSavingManifest ? undefined : 'manifest-splash-icon-upload'}
-                    className={`px-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs rounded-2xl inline-flex items-center gap-2 transition select-none ${
-                      isUploadingManifestSplashIcon || isSavingManifest
-                        ? 'opacity-60 pointer-events-none'
-                        : 'cursor-pointer'
-                    }`}
-                  >
-                    {isUploadingManifestSplashIcon ? (
-                      <>
-                        <RefreshCw className="w-4 h-4 animate-spin" />
-                        <span>Mengunggah...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Upload className="w-4 h-4" />
-                        <span>Upload Splash Kustom</span>
-                      </>
-                    )}
-                  </label>
-                </div>
-
-                {manifestSplashUploadInfo && (
-                  <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    <span>{manifestSplashUploadInfo}</span>
-                  </p>
-                )}
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                  Dipisahkan di manifest sebagai icon 512x512 khusus layar pembuka agar layar Home Screen tetap menampilkan logo bulet My Telaga.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* 4. WARNA TEMA & BACKGROUND MANIFEST */}
-          <div className="space-y-4 pt-2 border-t border-slate-100 dark:border-slate-800">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <div className="text-xs font-black tracking-wide uppercase text-slate-800 dark:text-slate-100">
-                  4. WARNA TEMA &amp; BACKGROUND MANIFEST
-                </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  Warna <code>background_color</code> dan <code>theme_color</code> pada manifest. Default: <strong>#EA580B</strong>.
-                </p>
-              </div>
-              {safeManifestColor !== DEFAULT_MANIFEST_THEME_COLOR && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDraftManifestColor(DEFAULT_MANIFEST_THEME_COLOR);
-                    setDraftManifestColorInput(DEFAULT_MANIFEST_THEME_COLOR);
-                  }}
-                  className="text-[11px] font-bold text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 self-start sm:self-auto cursor-pointer"
-                >
-                  Reset Default ({DEFAULT_MANIFEST_THEME_COLOR})
-                </button>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
-              <div className="lg:col-span-7 flex flex-wrap items-center gap-3 p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
-                <label
-                  htmlFor="manifest-theme-picker"
-                  className="flex items-center gap-3 cursor-pointer"
-                >
-                  <input
-                    id="manifest-theme-picker"
-                    type="color"
-                    value={safeManifestColor}
-                    onChange={(e) => {
-                      const val = e.target.value.toUpperCase();
-                      setDraftManifestColor(val);
-                      setDraftManifestColorInput(val);
-                    }}
-                    className="w-12 h-12 rounded-xl border-2 border-white dark:border-slate-600 shadow-sm cursor-pointer bg-transparent p-0"
-                  />
-                  <div className="text-xs">
-                    <div className="font-extrabold text-slate-800 dark:text-slate-100">
-                      Pilih Warna
                     </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Ketuk kotak untuk color picker
+
+                    <div className="space-y-2.5 flex-1 min-w-0">
+                      <input
+                        ref={manifestSplashFileInputRef}
+                        id="manifest-splash-icon-upload"
+                        type="file"
+                        accept="image/*"
+                        onChange={handleManifestSplashIconFileChange}
+                        disabled={isUploadingManifestSplashIcon || isSavingManifest}
+                        className="sr-only"
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label
+                          htmlFor={isUploadingManifestSplashIcon || isSavingManifest ? undefined : 'manifest-splash-icon-upload'}
+                          className={`px-4 py-2.5 bg-slate-900 hover:bg-black dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 text-white font-extrabold text-xs rounded-xl shadow-md inline-flex items-center gap-2 transition active:scale-95 select-none ${
+                            isUploadingManifestSplashIcon || isSavingManifest
+                              ? 'opacity-60 pointer-events-none'
+                              : 'cursor-pointer'
+                          }`}
+                        >
+                          {isUploadingManifestSplashIcon ? (
+                            <>
+                              <RefreshCw className="w-4 h-4 animate-spin" />
+                              <span>Mengunggah...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Upload className="w-4 h-4" />
+                              <span>Pilih File</span>
+                            </>
+                          )}
+                        </label>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDraftManifestColor(DEFAULT_MANIFEST_THEME_COLOR);
+                            setDraftManifestColorInput(DEFAULT_MANIFEST_THEME_COLOR);
+                            setDraftManifestSplashIconUrl(DEFAULT_SPLASH_ICON_URL);
+                            setManifestSplashUploadInfo(
+                              'Splash Screen diset ke warna solid oranye #EA580B.'
+                            );
+                          }}
+                          className={`px-3.5 py-2.5 font-extrabold text-xs rounded-xl border transition cursor-pointer inline-flex items-center gap-1.5 ${
+                            isSolidColorIconSvg(draftManifestSplashIconUrl) &&
+                            safeManifestColor === DEFAULT_MANIFEST_THEME_COLOR
+                              ? 'bg-[#EA580B] text-white border-[#EA580B] shadow-sm'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Oranye #EA580B</span>
+                        </button>
+                      </div>
+
+                      {manifestSplashUploadInfo ? (
+                        <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 flex items-start gap-1.5 leading-snug">
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                          <span>{manifestSplashUploadInfo}</span>
+                        </p>
+                      ) : (
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                          Gunakan solid oranye #EA580B atau pilih file logo splash tersendiri saat aplikasi dibuka.
+                        </p>
+                      )}
                     </div>
                   </div>
-                </label>
-
-                <div className="flex items-center gap-2 ml-auto">
-                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                    HEX
-                  </span>
-                  <input
-                    type="text"
-                    maxLength={7}
-                    value={draftManifestColorInput}
-                    onChange={(e) => {
-                      const raw = e.target.value.toUpperCase().replace(/[^#0-9A-F]/g, '');
-                      const normalizedVal =
-                        raw.length > 0 && !raw.startsWith('#') ? `#${raw.slice(0, 6)}` : raw;
-                      setDraftManifestColorInput(normalizedVal);
-                      if (isValidHexColor(normalizedVal)) {
-                        setDraftManifestColor(normalizedVal);
-                      }
-                    }}
-                    placeholder="#EA580B"
-                    className="w-28 px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-xl font-mono text-xs font-black text-slate-900 dark:text-slate-100 uppercase focus:outline-none focus:ring-2 focus:ring-red-500"
-                  />
                 </div>
-              </div>
 
-              {/* Pratinjau Ganda: Icon Home Screen HP & Splash Screen */}
-              <div className="lg:col-span-5 rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 shadow-xs bg-slate-900 text-white">
-                <div className="relative h-6 flex items-center justify-between px-3 text-[10px] font-mono">
-                  <svg
-                    viewBox="0 0 400 24"
-                    preserveAspectRatio="none"
-                    className="absolute inset-0 w-full h-full"
-                    aria-hidden="true"
-                  >
-                    <rect width="400" height="24" fill={safeManifestColor} />
-                  </svg>
-                  <span className="relative z-10 font-bold text-white/95">Status Bar HP</span>
-                  <span className="relative z-10 text-white/90">{safeManifestColor}</span>
-                </div>
-                <div className="p-4 grid grid-cols-2 gap-3 bg-gradient-to-b from-slate-800 to-slate-950">
-                  <div className="flex flex-col items-center justify-center gap-1.5">
-                    <div className="w-12 h-12 rounded-2xl overflow-hidden bg-white shadow-lg ring-1 ring-white/20">
-                      <img
-                        src={draftManifestIconUrl || DEFAULT_MANIFEST_SETTINGS.iconUrl}
-                        alt={safeManifestName}
-                        className="w-full h-full object-cover"
+                {/* Warna Background & Theme Manifest */}
+                <div className="space-y-2.5 pt-2 border-t border-slate-200/70 dark:border-slate-700">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label
+                      htmlFor="manifest-theme-picker"
+                      className="flex items-center gap-2 cursor-pointer"
+                    >
+                      <input
+                        id="manifest-theme-picker"
+                        type="color"
+                        value={safeManifestColor}
+                        onChange={(e) => {
+                          const val = e.target.value.toUpperCase();
+                          setDraftManifestColor(val);
+                          setDraftManifestColorInput(val);
+                          if (isSolidColorIconSvg(draftManifestSplashIconUrl)) {
+                            setDraftManifestSplashIconUrl(buildSolidColorIconDataUrl(val));
+                          }
+                        }}
+                        className="w-8 h-8 rounded-lg border border-slate-300 dark:border-slate-600 cursor-pointer bg-transparent p-0"
+                      />
+                      <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200">
+                        Warna Background Splash &amp; Theme
+                      </span>
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">HEX</span>
+                      <input
+                        type="text"
+                        maxLength={7}
+                        value={draftManifestColorInput}
+                        onChange={(e) => {
+                          const raw = e.target.value.toUpperCase().replace(/[^#0-9A-F]/g, '');
+                          const normalizedVal =
+                            raw.length > 0 && !raw.startsWith('#') ? `#${raw.slice(0, 6)}` : raw;
+                          setDraftManifestColorInput(normalizedVal);
+                          if (isValidHexColor(normalizedVal)) {
+                            setDraftManifestColor(normalizedVal);
+                            if (isSolidColorIconSvg(draftManifestSplashIconUrl)) {
+                              setDraftManifestSplashIconUrl(buildSolidColorIconDataUrl(normalizedVal));
+                            }
+                          }
+                        }}
+                        placeholder="#EA580B"
+                        className="w-24 px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg font-mono text-[11px] font-black text-slate-900 dark:text-slate-100 uppercase focus:outline-none focus:ring-2 focus:ring-orange-500"
                       />
                     </div>
-                    <div className="text-[10px] font-bold text-white text-center truncate max-w-[110px]">
-                      {safeManifestName}
-                    </div>
-                    <span className="text-[9px] text-slate-300">Home Screen HP</span>
                   </div>
 
-                  <div className="flex flex-col items-center justify-center gap-1.5 border-l border-slate-700 pl-3">
-                    <div className="w-12 h-12 rounded-2xl overflow-hidden bg-[#EA580B] shadow-lg ring-1 ring-white/20">
-                      <img
-                        src={draftManifestSplashIconUrl || DEFAULT_SPLASH_ICON_URL}
-                        alt="Splash Awal"
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                    <div className="text-[10px] font-bold text-white text-center truncate max-w-[110px]">
-                      Polos {safeManifestColor}
-                    </div>
-                    <span className="text-[9px] text-slate-300">Splash PWA Awal</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {MANIFEST_THEME_COLOR_PRESETS.map((c) => {
+                      const active = safeManifestColor === c.hex.toUpperCase();
+                      return (
+                        <button
+                          key={c.hex}
+                          type="button"
+                          onClick={() => {
+                            const upperHex = c.hex.toUpperCase();
+                            setDraftManifestColor(upperHex);
+                            setDraftManifestColorInput(upperHex);
+                            if (isSolidColorIconSvg(draftManifestSplashIconUrl)) {
+                              setDraftManifestSplashIconUrl(buildSolidColorIconDataUrl(upperHex));
+                            }
+                          }}
+                          className={`px-2.5 py-1 rounded-lg border text-[10px] font-extrabold flex items-center gap-1.5 transition cursor-pointer ${
+                            active
+                              ? 'border-slate-900 dark:border-white bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                              : 'border-slate-200 dark:border-slate-700 bg-white/70 dark:bg-slate-900/60 text-slate-600 dark:text-slate-300 hover:border-slate-300'
+                          }`}
+                        >
+                          <svg viewBox="0 0 16 16" className="w-3 h-3 rounded-xs shrink-0" aria-hidden="true">
+                            <rect width="16" height="16" rx="3" fill={c.hex} />
+                          </svg>
+                          <span>{c.label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
-                </div>
-                <div className="px-3.5 py-2 text-[11px] text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-900 flex items-center gap-1.5 border-t border-slate-200 dark:border-slate-800">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                  <span>Pratinjau Home Screen vs Splash PWA</span>
                 </div>
               </div>
-            </div>
-
-            {/* Pilihan Cepat Warna Tema */}
-            <div className="flex flex-wrap items-center gap-2">
-              {MANIFEST_THEME_COLOR_PRESETS.map((c) => {
-                const active = safeManifestColor === c.hex.toUpperCase();
-                return (
-                  <button
-                    key={c.hex}
-                    type="button"
-                    onClick={() => {
-                      setDraftManifestColor(c.hex);
-                      setDraftManifestColorInput(c.hex);
-                    }}
-                    className={`px-3 py-1.5 rounded-xl border text-[11px] font-extrabold flex items-center gap-2 transition cursor-pointer ${
-                      active
-                        ? 'border-slate-900 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
-                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-slate-300'
-                    }`}
-                  >
-                    <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 rounded-sm shrink-0" aria-hidden="true">
-                      <rect width="16" height="16" rx="4" fill={c.hex} />
-                    </svg>
-                    <span>{c.label}</span>
-                  </button>
-                );
-              })}
             </div>
           </div>
 
@@ -1108,11 +1076,18 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
             {manifestJustSaved && (
               <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-start gap-3">
-                  <img
-                    src={draftManifestIconUrl || DEFAULT_MANIFEST_SETTINGS.iconUrl}
-                    alt={safeManifestName}
-                    className="w-11 h-11 rounded-xl object-cover border border-emerald-300 dark:border-emerald-700 bg-white shrink-0"
-                  />
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <img
+                      src={draftManifestIconUrl || DEFAULT_MANIFEST_SETTINGS.iconUrl}
+                      alt={safeManifestName}
+                      className="w-11 h-11 rounded-xl object-cover border border-emerald-300 dark:border-emerald-700 bg-white"
+                    />
+                    <img
+                      src={draftManifestSplashIconUrl || DEFAULT_SPLASH_ICON_URL}
+                      alt="Splash Screen"
+                      className="w-11 h-11 rounded-xl object-cover border border-emerald-300 dark:border-emerald-700 bg-[#EA580B]"
+                    />
+                  </div>
                   <div className="text-xs space-y-0.5">
                     <div className="font-black text-emerald-900 dark:text-emerald-200">
                       Manifest Aktif: {safeManifestName} ({safeManifestColor})
