@@ -1,7 +1,7 @@
 import { ManifestSettings } from '../types';
 
 export const DEFAULT_MANIFEST_APP_NAME = 'My Telaga';
-export const DEFAULT_MANIFEST_THEME_COLOR = '#D92D20';
+export const DEFAULT_MANIFEST_THEME_COLOR = '#EA580B';
 
 function buildPresetIconDataUrl(bgTop: string, bgBottom: string, accentHex: string): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${bgTop}"/><stop offset="100%" stop-color="${bgBottom}"/></linearGradient></defs><rect width="512" height="512" rx="112" fill="url(#g)"/><rect x="34" y="34" width="444" height="444" rx="88" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="10"/><path d="M188 112c-16 26-16 46 0 72M256 96c-18 30-18 52 0 82M324 112c-16 26-16 46 0 72" fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round" opacity="0.9"/><path d="M108 242h296c0 92-62 152-148 152s-148-60-148-152z" fill="#FFFFFF"/><path d="M126 242h260c-10-32-52-52-130-52s-120 20-130 52z" fill="${accentHex}"/><circle cx="198" cy="226" r="16" fill="#FFFFFF" opacity="0.9"/><circle cx="256" cy="218" r="18" fill="#FFFFFF" opacity="0.95"/><circle cx="314" cy="226" r="16" fill="#FFFFFF" opacity="0.9"/><rect x="178" y="388" width="156" height="24" rx="12" fill="#FFFFFF" opacity="0.95"/></svg>`;

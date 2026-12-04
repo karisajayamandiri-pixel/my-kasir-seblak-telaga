@@ -789,7 +789,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
                   3. WARNA TEMA
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  Pilih warna status bar &amp; tema aplikasi PWA. Default: <strong>#D92D20</strong>.
+                  Pilih warna status bar &amp; tema aplikasi PWA. Default: <strong>#EA580B</strong>.
                 </p>
               </div>
               {safeManifestColor !== DEFAULT_MANIFEST_THEME_COLOR && (
@@ -850,7 +850,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
                         setDraftManifestColor(normalizedVal);
                       }
                     }}
-                    placeholder="#D92D20"
+                    placeholder="#EA580B"
                     className="w-28 px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-xl font-mono text-xs font-black text-slate-900 dark:text-slate-100 uppercase focus:outline-none focus:ring-2 focus:ring-red-500"
                   />
                 </div>

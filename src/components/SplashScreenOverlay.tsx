@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { SplashSettings } from '../types';
 import {
+  BOOT_SPLASH_BG_DEFAULT,
+  BOOT_SPLASH_MAX_MS,
   getContrastingSplashTextColor,
   isValidSplashHexColor,
   resolveSplashDurationMs,
@@ -20,57 +22,67 @@ export const SplashScreenOverlay: React.FC<SplashScreenOverlayProps> = ({
   isPreview = false,
   onFinish,
 }) => {
-  const [fadingOut, setFadingOut] = useState(false);
+  const mountTimeRef = useRef<number>(Date.now());
+  const hasFinishedRef = useRef<boolean>(false);
 
+  const finishOnce = useCallback(() => {
+    if (hasFinishedRef.current) return;
+    hasFinishedRef.current = true;
+    onFinish();
+  }, [onFinish]);
+
+  // Guaranteed max 2.5s cap for boot splash — starts immediately at t = 0 without waiting for Firestore
   useEffect(() => {
-    if (isLoadingFirestore) return;
-
-    if (!splashData) {
-      if (!isPreview) {
-        onFinish();
-      }
-      return;
-    }
-
-    const durationMs = resolveSplashDurationMs(splashData.durasi);
-    if (durationMs <= 0 && !isPreview) {
-      onFinish();
-      return;
-    }
-
-    if (durationMs <= 0 && isPreview) {
-      return;
-    }
-
-    const fadeMs = Math.max(0, durationMs - 250);
-    const fadeTimer = window.setTimeout(() => {
-      setFadingOut(true);
-    }, fadeMs);
-
-    const finishTimer = window.setTimeout(() => {
-      onFinish();
-    }, durationMs);
+    if (isPreview) return;
+    const hardCapTimer = window.setTimeout(() => {
+      finishOnce();
+    }, BOOT_SPLASH_MAX_MS);
 
     return () => {
-      window.clearTimeout(fadeTimer);
-      window.clearTimeout(finishTimer);
+      window.clearTimeout(hardCapTimer);
     };
-  }, [isLoadingFirestore, splashData, isPreview, onFinish]);
+  }, [isPreview, finishOnce]);
+
+  // If Firestore returns a shorter configured duration (< 2.5s), exit smoothly at that target
+  useEffect(() => {
+    if (isPreview) {
+      if (isLoadingFirestore || !splashData) return;
+      const previewMs = resolveSplashDurationMs(splashData.durasi);
+      if (previewMs <= 0) return;
+      const timer = window.setTimeout(() => {
+        finishOnce();
+      }, previewMs);
+      return () => window.clearTimeout(timer);
+    }
+
+    if (!splashData) return;
+    const configuredMs = resolveSplashDurationMs(splashData.durasi);
+    const targetMs = configuredMs > 0 ? Math.min(configuredMs, BOOT_SPLASH_MAX_MS) : 0;
+    const elapsed = Date.now() - mountTimeRef.current;
+    const remaining = Math.max(0, targetMs - elapsed);
+
+    const timer = window.setTimeout(() => {
+      finishOnce();
+    }, remaining);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [isPreview, isLoadingFirestore, splashData, finishOnce]);
 
   const rawBg = (splashData?.warnaBackgroundLoading || '').trim();
   const hasValidBg = isValidSplashHexColor(rawBg);
-  const bgHex = hasValidBg ? rawBg : '#FFFFFF';
+  const bgHex = hasValidBg ? rawBg : isPreview ? '#FFFFFF' : BOOT_SPLASH_BG_DEFAULT;
   const isLightBg = getContrastingSplashTextColor(bgHex) === '#0F172A';
+  const logoSrc = splashData?.logo || (isPreview ? '' : '/api/manifest-icon?size=512');
 
   return (
     <div
-      className={`fixed inset-0 z-[9999] flex flex-col items-center justify-between px-6 py-10 overflow-hidden transition-opacity duration-300 ${
-        fadingOut ? 'opacity-0 pointer-events-none' : 'opacity-100'
-      }`}
+      className="fixed inset-0 z-[9999] flex flex-col items-center px-6 py-8 sm:py-10 overflow-hidden select-none"
       role="status"
       aria-live="polite"
     >
-      {/* Dynamic Background Layer from Firestore warnaBackgroundLoading */}
+      {/* Dynamic Background Layer from Firestore warnaBackgroundLoading (default #EA580B matching PWA splash) */}
       <svg
         viewBox="0 0 100 100"
         preserveAspectRatio="none"
@@ -80,12 +92,12 @@ export const SplashScreenOverlay: React.FC<SplashScreenOverlayProps> = ({
         <rect width="100" height="100" fill={bgHex} />
       </svg>
 
-      {/* Top Row (Preview close button when opened in preview mode) */}
-      <div className="relative z-10 w-full max-w-md flex justify-end min-h-[36px]">
+      {/* Top Half Spacer (holds preview close button if preview mode) */}
+      <div className="relative z-10 flex-1 w-full max-w-md flex items-start justify-end">
         {isPreview && (
           <button
             type="button"
-            onClick={onFinish}
+            onClick={finishOnce}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 backdrop-blur-sm border cursor-pointer transition ${
               isLightBg
                 ? 'bg-slate-900/10 border-slate-900/20 text-slate-900 hover:bg-slate-900/20'
@@ -98,76 +110,77 @@ export const SplashScreenOverlay: React.FC<SplashScreenOverlayProps> = ({
         )}
       </div>
 
-      {/* Center Content strictly rendered from Firestore fields */}
-      <div className="relative z-10 flex flex-col items-center text-center max-w-sm w-full space-y-5 my-auto">
-        {isLoadingFirestore ? (
-          <div
-            className={`w-9 h-9 rounded-full border-3 animate-spin ${
-              isLightBg
-                ? 'border-slate-300 border-t-slate-700'
-                : 'border-white/25 border-t-white'
-            }`}
-          />
+      {/* Center Logo locked at exact vertical screen center to seamlessly match PWA splash */}
+      <div className="relative z-10 shrink-0 flex items-center justify-center">
+        {logoSrc ? (
+          <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-3xl overflow-hidden flex items-center justify-center">
+            <img
+              src={logoSrc}
+              alt={splashData?.judul || 'Logo'}
+              className="w-full h-full object-contain"
+            />
+          </div>
         ) : (
-          <>
-            {splashData?.logo && (
-              <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-3xl overflow-hidden shadow-2xl ring-2 ring-white/20 bg-white/10 backdrop-blur-xs flex items-center justify-center">
-                <img
-                  src={splashData.logo}
-                  alt={splashData.judul || 'Logo'}
-                  className="w-full h-full object-cover"
-                />
-              </div>
-            )}
-
-            {(splashData?.judul || splashData?.subJudul) && (
-              <div className="space-y-1.5">
-                {splashData.judul && (
-                  <h1
-                    className={`text-2xl sm:text-3xl font-black tracking-tight ${
-                      isLightBg ? 'text-slate-900' : 'text-white'
-                    }`}
-                  >
-                    {splashData.judul}
-                  </h1>
-                )}
-                {splashData.subJudul && (
-                  <p
-                    className={`text-xs sm:text-sm font-semibold leading-relaxed ${
-                      isLightBg ? 'text-slate-600' : 'text-white/85'
-                    }`}
-                  >
-                    {splashData.subJudul}
-                  </p>
-                )}
-              </div>
-            )}
-
-            {/* Loading indicator */}
-            <div className="pt-2 flex flex-col items-center gap-2">
-              <div
-                className={`w-7 h-7 rounded-full border-2 animate-spin ${
-                  isLightBg
-                    ? 'border-slate-300 border-t-slate-800'
-                    : 'border-white/30 border-t-white'
-                }`}
-              />
-            </div>
-          </>
+          <div
+            className={`w-28 h-28 sm:w-32 sm:h-32 rounded-3xl border-2 border-dashed flex items-center justify-center text-xs font-bold ${
+              isLightBg ? 'border-slate-300 text-slate-400' : 'border-white/30 text-white/70'
+            }`}
+          >
+            Logo
+          </div>
         )}
       </div>
 
-      {/* Footer Copyright strictly from Firestore */}
-      <div className="relative z-10 w-full max-w-md text-center min-h-[24px]">
-        {!isLoadingFirestore && splashData?.copyright && (
-          <p
-            className={`text-[11px] font-semibold tracking-wide ${
-              isLightBg ? 'text-slate-600' : 'text-white/80'
-            }`}
-          >
-            {splashData.copyright}
-          </p>
-        )}
+      {/* Bottom Half: Firestore Title, Subtitle, Spinner & Copyright */}
+      <div className="relative z-10 flex-1 w-full max-w-sm flex flex-col items-center justify-between pt-6 text-center">
+        <div className="flex flex-col items-center space-y-4">
+          {(splashData?.judul || splashData?.subJudul) && (
+            <div className="space-y-1.5">
+              {splashData.judul && (
+                <h1
+                  className={`text-2xl sm:text-3xl font-black tracking-tight ${
+                    isLightBg ? 'text-slate-900' : 'text-white'
+                  }`}
+                >
+                  {splashData.judul}
+                </h1>
+              )}
+              {splashData.subJudul && (
+                <p
+                  className={`text-xs sm:text-sm font-semibold leading-relaxed ${
+                    isLightBg ? 'text-slate-600' : 'text-white/90'
+                  }`}
+                >
+                  {splashData.subJudul}
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Subtle loading spinner */}
+          <div className="pt-1 flex items-center justify-center">
+            <div
+              className={`w-7 h-7 rounded-full border-2 animate-spin ${
+                isLightBg
+                  ? 'border-slate-300 border-t-slate-800'
+                  : 'border-white/30 border-t-white'
+              }`}
+            />
+          </div>
+        </div>
+
+        {/* Footer Copyright from Firestore */}
+        <div className="w-full min-h-[24px] flex items-end justify-center">
+          {splashData?.copyright && (
+            <p
+              className={`text-[11px] font-semibold tracking-wide ${
+                isLightBg ? 'text-slate-600' : 'text-white/85'
+              }`}
+            >
+              {splashData.copyright}
+            </p>
+          )}
+        </div>
       </div>
     </div>
   );

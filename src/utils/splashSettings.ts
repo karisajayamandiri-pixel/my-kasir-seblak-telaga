@@ -1,4 +1,8 @@
 import { SplashSettings } from '../types';
+import firebaseConfig from '../../firebase-applet-config.json';
+
+export const BOOT_SPLASH_BG_DEFAULT = '#EA580B';
+export const BOOT_SPLASH_MAX_MS = 2500;
 
 export function createEmptySplashSettings(branchId = 'global'): SplashSettings {
   return {
@@ -92,4 +96,99 @@ export function getContrastingSplashTextColor(hexColor?: string): string {
   const b = parseInt(clean.slice(4, 6), 16);
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
   return luminance < 0.55 ? '#FFFFFF' : '#0F172A';
+}
+
+interface FirestoreRestValue {
+  stringValue?: string;
+  integerValue?: string | number;
+  doubleValue?: number;
+}
+
+interface FirestoreRestDocument {
+  fields?: Record<string, FirestoreRestValue>;
+}
+
+function parseFirestoreRestSplashDoc(
+  docJson: FirestoreRestDocument | null | undefined,
+  branchId: string
+): SplashSettings | null {
+  const f = docJson?.fields;
+  if (!f) return null;
+
+  const str = (key: string) => f[key]?.stringValue;
+  const durField = f.durasi;
+  const parsedDurasi =
+    durField?.doubleValue !== undefined
+      ? Number(durField.doubleValue)
+      : durField?.integerValue !== undefined
+      ? Number(durField.integerValue)
+      : durField?.stringValue !== undefined
+      ? Number(durField.stringValue)
+      : 0;
+
+  return parseSplashSettingsDoc(
+    {
+      logo: str('logo') || '',
+      judul: str('judul') || '',
+      subJudul: str('subJudul') ?? str('sub_judul') ?? '',
+      copyright: str('copyright') || '',
+      warnaBackgroundLoading:
+        str('warnaBackgroundLoading') ?? str('warna_background_loading') ?? str('backgroundColor') ?? '',
+      durasi: Number.isFinite(parsedDurasi) ? parsedDurasi : 0,
+      branchId: str('branchId') || branchId,
+      updatedAt: str('updatedAt') || '',
+    },
+    branchId
+  );
+}
+
+/**
+ * Reads splash settings directly over Firestore REST (~100-250ms) so the boot
+ * splash screen renders live Firestore content immediately without queueing
+ * behind Firestore SDK long-polling startup streams.
+ */
+export async function fetchEffectiveSplashViaRest(
+  branchId?: string | null,
+  timeoutMs = 1500
+): Promise<SplashSettings | null> {
+  if (typeof fetch === 'undefined' || !firebaseConfig?.projectId || !firebaseConfig?.apiKey) {
+    return null;
+  }
+
+  const databaseId = firebaseConfig.firestoreDatabaseId || '(default)';
+  const baseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/databases/${encodeURIComponent(databaseId)}/documents`;
+  const keyParam = `?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+
+  const fetchDoc = async (docPath: string, targetBranchId: string): Promise<SplashSettings | null> => {
+    try {
+      const resp = await fetch(`${baseUrl}/${docPath}${keyParam}`, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal:
+          typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
+            ? AbortSignal.timeout(timeoutMs)
+            : undefined,
+      });
+      if (!resp.ok) return null;
+      const json = (await resp.json()) as FirestoreRestDocument;
+      return parseFirestoreRestSplashDoc(json, targetBranchId);
+    } catch {
+      return null;
+    }
+  };
+
+  const cleanBranch = (branchId || '').trim();
+  const isSpecificBranch = Boolean(cleanBranch && cleanBranch !== 'global');
+
+  if (!isSpecificBranch) {
+    return fetchDoc('settings/splash', 'global');
+  }
+
+  const [branchDoc, globalDoc] = await Promise.all([
+    fetchDoc(`settings/${encodeURIComponent(cleanBranch)}/splash/default`, cleanBranch),
+    fetchDoc('settings/splash', 'global'),
+  ]);
+  return branchDoc || globalDoc;
 }

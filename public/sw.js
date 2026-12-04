@@ -6,7 +6,7 @@ const OFFLINE_HTML = `<!doctype html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#D92D20" />
+  <meta name="theme-color" content="#EA580B" />
   <title>Tidak Ada Koneksi - My Kasir Telaga Warna</title>
   <style>
     * { box-sizing: border-box; }
@@ -18,26 +18,26 @@ const OFFLINE_HTML = `<!doctype html>
       justify-content: center;
       padding: 24px;
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: #FFF5F0;
+      background: #FFF7ED;
       color: #1e293b;
     }
     .card {
       max-width: 420px;
       width: 100%;
       background: #ffffff;
-      border: 1px solid #fecaca;
+      border: 1px solid #fed7aa;
       border-radius: 20px;
       padding: 28px 24px;
       text-align: center;
-      box-shadow: 0 12px 30px rgba(217, 45, 32, 0.08);
+      box-shadow: 0 12px 30px rgba(234, 88, 11, 0.1);
     }
     .badge {
       width: 56px;
       height: 56px;
       margin: 0 auto 16px;
       border-radius: 16px;
-      background: #fee2e2;
-      color: #D92D20;
+      background: #ffedd5;
+      color: #EA580B;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -61,14 +61,14 @@ const OFFLINE_HTML = `<!doctype html>
       padding: 12px 16px;
       border: 0;
       border-radius: 12px;
-      background: #D92D20;
+      background: #EA580B;
       color: #ffffff;
       font-size: 14px;
       font-weight: 700;
       cursor: pointer;
     }
     button:hover {
-      background: #b91c1c;
+      background: #c2410c;
     }
   </style>
 </head>

@@ -34,7 +34,7 @@ export interface MinimalResponse {
 }
 
 const DEFAULT_MANIFEST_APP_NAME = 'My Telaga';
-const DEFAULT_MANIFEST_THEME_COLOR = '#D92D20';
+const DEFAULT_MANIFEST_THEME_COLOR = '#EA580B';
 const DEFAULT_MERAH_SVG_MARKER = 'stop-color="#EF4444"';
 
 function resolveProjectRootFile(relativePath: string): string | null {
