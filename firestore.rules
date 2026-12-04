@@ -104,6 +104,11 @@ service cloud.firestore {
       allow delete: if canDelete(resource.data);
     }
 
+    match /settings/{branchId}/splash/{splashDocId} {
+      allow read, create, update: if true;
+      allow delete: if resource == null || canDelete(resource.data);
+    }
+
     match /{document=**} {
       allow read, create, update: if true;
       allow delete: if resource == null || canDelete(resource.data);

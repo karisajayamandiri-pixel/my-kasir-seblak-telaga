@@ -124,7 +124,10 @@ export function isDefaultMerahManifestIcon(iconUrl?: string): boolean {
  * Menjaga tag <link rel="manifest"> selalu mengarah ke API dinamis /api/manifest
  * yang membaca langsung data terbaru Pengaturan > Setting Manifest di Firestore.
  */
-export function syncManifestSettingsToDocument(settings: ManifestSettings): void {
+export function syncManifestSettingsToDocument(
+  settings: ManifestSettings,
+  splashBranchId?: string | null
+): void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
 
   const normalized = normalizeManifestSettings(settings);
@@ -149,8 +152,12 @@ export function syncManifestSettingsToDocument(settings: ManifestSettings): void
     appleIconLink.setAttribute('href', dynamicIconHref);
   }
 
-  // 2. Pastikan <link rel="manifest"> selalu menunjuk ke /api/manifest
-  const targetHref = '/api/manifest';
+  // 2. Pastikan <link rel="manifest"> selalu menunjuk ke /api/manifest (dengan ?branch jika cabang spesifik)
+  const cleanBranch = (splashBranchId || '').trim();
+  const targetHref =
+    cleanBranch && cleanBranch !== 'global'
+      ? `/api/manifest?branch=${encodeURIComponent(cleanBranch)}`
+      : '/api/manifest';
   let manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
   if (!manifestLink) {
     manifestLink = document.createElement('link');

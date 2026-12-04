@@ -4,6 +4,8 @@ import {
   setDoc,
   deleteDoc,
   onSnapshot,
+  getDoc,
+  getDocFromServer,
   getDocs,
   writeBatch,
   deleteField,
@@ -35,6 +37,7 @@ import {
   GajiKaryawanSetting,
   AppSettings,
   ManifestSettings,
+  SplashSettings,
   SetoranToko,
   OWNER_EMAIL,
   FullResetOptions,
@@ -42,6 +45,7 @@ import {
 } from '../types';
 import { normalizeAppSettings } from '../utils/theme';
 import { normalizeManifestSettings } from '../utils/manifestSettings';
+import { parseSplashSettingsDoc } from '../utils/splashSettings';
 import { prepareManifestIconAsset } from '../utils/storage';
 import {
   INITIAL_DATA_CABANG,
@@ -1364,5 +1368,235 @@ export async function uploadManifestIcon(
   }
 }
 
+function getSplashBranchDocRef(branchId: string) {
+  return doc(db, FIRESTORE_COLLECTIONS.SETTINGS, branchId, 'splash', 'default');
+}
 
+export async function fetchSplashSettingsFromFirestore(
+  branchId?: string | null
+): Promise<{ globalSplash: SplashSettings | null; branchSplash: SplashSettings | null }> {
+  const cleanBranchId = (branchId || '').trim();
+  const isSpecificBranch = Boolean(cleanBranchId && cleanBranchId !== 'global');
 
+  let globalSplash: SplashSettings | null = null;
+  let branchSplash: SplashSettings | null = null;
+
+  try {
+    const globalRef = doc(db, FIRESTORE_COLLECTIONS.SETTINGS, 'splash');
+    const globalSnap = await getDocFromServer(globalRef).catch(() => getDoc(globalRef));
+    if (globalSnap.exists()) {
+      globalSplash = parseSplashSettingsDoc(globalSnap.data() as Record<string, unknown>, 'global');
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `${FIRESTORE_COLLECTIONS.SETTINGS}/splash`);
+  }
+
+  if (isSpecificBranch) {
+    try {
+      const branchSubCol = collection(db, FIRESTORE_COLLECTIONS.SETTINGS, cleanBranchId, 'splash');
+      const branchDocsSnap = await getDocs(branchSubCol);
+      const preferredDoc =
+        branchDocsSnap.docs.find((d) => d.id === 'default') ||
+        branchDocsSnap.docs.find((d) => d.id === 'splash') ||
+        branchDocsSnap.docs[0];
+      if (preferredDoc && preferredDoc.exists()) {
+        branchSplash = parseSplashSettingsDoc(
+          preferredDoc.data() as Record<string, unknown>,
+          cleanBranchId
+        );
+      }
+    } catch (err) {
+      handleFirestoreError(
+        err,
+        OperationType.GET,
+        `${FIRESTORE_COLLECTIONS.SETTINGS}/${cleanBranchId}/splash`
+      );
+    }
+  }
+
+  return { globalSplash, branchSplash };
+}
+
+export function subscribeToSplashSettings(
+  branchId: string | null | undefined,
+  onUpdate: (payload: {
+    globalSplash: SplashSettings | null;
+    branchSplash: SplashSettings | null;
+    effectiveSplash: SplashSettings | null;
+    loading: boolean;
+  }) => void
+): () => void {
+  const cleanBranchId = (branchId || '').trim();
+  const isSpecificBranch = Boolean(cleanBranchId && cleanBranchId !== 'global');
+
+  let globalSplash: SplashSettings | null = null;
+  let branchSplash: SplashSettings | null = null;
+  let globalLoaded = false;
+  let branchLoaded = !isSpecificBranch;
+
+  const emit = () => {
+    const effectiveSplash = (isSpecificBranch ? branchSplash : null) || globalSplash;
+    onUpdate({
+      globalSplash,
+      branchSplash,
+      effectiveSplash,
+      loading: !(globalLoaded && branchLoaded),
+    });
+  };
+
+  const unsubscribers: (() => void)[] = [];
+
+  unsubscribers.push(
+    onSnapshot(
+      doc(db, FIRESTORE_COLLECTIONS.SETTINGS, 'splash'),
+      (snap) => {
+        globalLoaded = true;
+        globalSplash = snap.exists()
+          ? parseSplashSettingsDoc(snap.data() as Record<string, unknown>, 'global')
+          : null;
+        emit();
+      },
+      (err) => {
+        globalLoaded = true;
+        handleFirestoreError(err, OperationType.GET, `${FIRESTORE_COLLECTIONS.SETTINGS}/splash`);
+        emit();
+      }
+    )
+  );
+
+  if (isSpecificBranch) {
+    unsubscribers.push(
+      onSnapshot(
+        collection(db, FIRESTORE_COLLECTIONS.SETTINGS, cleanBranchId, 'splash'),
+        (snap) => {
+          branchLoaded = true;
+          const preferredDoc =
+            snap.docs.find((d) => d.id === 'default') ||
+            snap.docs.find((d) => d.id === 'splash') ||
+            snap.docs[0];
+          branchSplash =
+            preferredDoc && preferredDoc.exists()
+              ? parseSplashSettingsDoc(preferredDoc.data() as Record<string, unknown>, cleanBranchId)
+              : null;
+          emit();
+        },
+        (err) => {
+          branchLoaded = true;
+          handleFirestoreError(
+            err,
+            OperationType.LIST,
+            `${FIRESTORE_COLLECTIONS.SETTINGS}/${cleanBranchId}/splash`
+          );
+          emit();
+        }
+      )
+    );
+  }
+
+  return () => {
+    unsubscribers.forEach((unsub) => unsub());
+  };
+}
+
+export async function firestoreSaveSplashSettings(
+  settings: SplashSettings,
+  branchId?: string | null
+): Promise<SplashSettings> {
+  const cleanBranchId = (branchId || '').trim();
+  const isSpecificBranch = Boolean(cleanBranchId && cleanBranchId !== 'global');
+  const targetRef = isSpecificBranch
+    ? getSplashBranchDocRef(cleanBranchId)
+    : doc(db, FIRESTORE_COLLECTIONS.SETTINGS, 'splash');
+  const targetPath = isSpecificBranch
+    ? `${FIRESTORE_COLLECTIONS.SETTINGS}/${cleanBranchId}/splash/default`
+    : `${FIRESTORE_COLLECTIONS.SETTINGS}/splash`;
+
+  const payload: SplashSettings = {
+    logo: (settings.logo || '').trim(),
+    judul: settings.judul || '',
+    subJudul: settings.subJudul || '',
+    copyright: settings.copyright || '',
+    warnaBackgroundLoading: (settings.warnaBackgroundLoading || '').trim().toUpperCase(),
+    durasi: Number.isFinite(Number(settings.durasi)) ? Number(settings.durasi) : 0,
+    branchId: isSpecificBranch ? cleanBranchId : 'global',
+    updatedAt: new Date().toISOString(),
+  };
+
+  try {
+    await setDoc(targetRef, sanitizeForFirestore(payload), { merge: true });
+    if (typeof fetch !== 'undefined') {
+      await fetch('/api/manifest-refresh', {
+        method: 'POST',
+        signal:
+          typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
+            ? AbortSignal.timeout(1000)
+            : undefined,
+      }).catch(() => {});
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, targetPath);
+  }
+  return payload;
+}
+
+export async function firestoreDeleteBranchSplashSettings(branchId: string): Promise<void> {
+  const cleanBranchId = branchId.trim();
+  if (!cleanBranchId || cleanBranchId === 'global') return;
+  try {
+    await deleteDoc(getSplashBranchDocRef(cleanBranchId));
+    if (typeof fetch !== 'undefined') {
+      await fetch('/api/manifest-refresh', {
+        method: 'POST',
+        signal:
+          typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
+            ? AbortSignal.timeout(1000)
+            : undefined,
+      }).catch(() => {});
+    }
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.DELETE,
+      `${FIRESTORE_COLLECTIONS.SETTINGS}/${cleanBranchId}/splash/default`
+    );
+  }
+}
+
+export async function uploadSplashLogo(
+  file: File
+): Promise<{ url: string; source: 'storage' | 'compressed' }> {
+  const { blob, dataUrl, mimeType, ext } = await prepareManifestIconAsset(file);
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { url: dataUrl, source: 'compressed' };
+  }
+
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  try {
+    try {
+      storage.maxUploadRetryTime = 8000;
+    } catch {
+      // Ignore if read-only in some environments
+    }
+
+    const logoFileRef = storageRef(storage, `settings/splash_logo_${Date.now()}.${ext}`);
+    const uploadTask = (async () => {
+      await uploadBytes(logoFileRef, blob, { contentType: mimeType });
+      return getDownloadURL(logoFileRef);
+    })();
+
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => {
+        reject(new Error('Upload Firebase Storage timeout'));
+      }, 8000);
+    });
+
+    const downloadUrl = await Promise.race([uploadTask, timeoutPromise]);
+    return { url: downloadUrl, source: 'storage' };
+  } catch (err) {
+    console.warn('Upload logo splash ke Firebase Storage tidak tersedia/gagal, menggunakan gambar terkompresi:', err);
+    return { url: dataUrl, source: 'compressed' };
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
+}

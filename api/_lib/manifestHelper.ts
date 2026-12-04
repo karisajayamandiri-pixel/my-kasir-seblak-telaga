@@ -114,12 +114,22 @@ interface FirestoreRestDoc {
   };
 }
 
+interface FirestoreSplashRestDoc {
+  fields?: {
+    warnaBackgroundLoading?: { stringValue?: string };
+    warna_background_loading?: { stringValue?: string };
+    backgroundColor?: { stringValue?: string };
+  };
+}
+
 let cachedManifest: { data: ManifestSettingsDoc; fetchedAt: number } | null = null;
+const cachedSplashBgMap = new Map<string, { color: string | null; fetchedAt: number }>();
 const iconPngCache = new Map<string, Buffer>();
 const CACHE_TTL_MS = 1000;
 
 export function clearManifestCache() {
   cachedManifest = null;
+  cachedSplashBgMap.clear();
   iconPngCache.clear();
 }
 
@@ -172,7 +182,85 @@ export async function getLiveManifestSettings(forceRefresh = false): Promise<Man
   }
 }
 
-export function buildDynamicManifestJson(settings: ManifestSettingsDoc) {
+function extractSplashBgFromDoc(doc?: FirestoreSplashRestDoc | null): string | null {
+  const raw =
+    doc?.fields?.warnaBackgroundLoading?.stringValue ||
+    doc?.fields?.warna_background_loading?.stringValue ||
+    doc?.fields?.backgroundColor?.stringValue ||
+    '';
+  const normalized = raw.trim().toUpperCase();
+  return isValidHexColor(normalized) ? normalized : null;
+}
+
+export async function getLiveSplashBackgroundColor(
+  branchId?: string | null,
+  forceRefresh = false
+): Promise<string | null> {
+  const cleanBranch = (branchId || '').trim();
+  const cacheKey = cleanBranch && cleanBranch !== 'global' ? cleanBranch : 'global';
+  const now = Date.now();
+  const cached = cachedSplashBgMap.get(cacheKey);
+  if (!forceRefresh && cached && now - cached.fetchedAt < CACHE_TTL_MS) {
+    return cached.color;
+  }
+
+  const firebaseConfig = getFirebaseConfig();
+  const databaseId = firebaseConfig.firestoreDatabaseId || '(default)';
+  const baseDocUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/databases/${encodeURIComponent(databaseId)}/documents`;
+
+  const fetchDocColor = async (docPath: string): Promise<string | null> => {
+    const resp = await fetch(`${baseDocUrl}/${docPath}?key=${encodeURIComponent(firebaseConfig.apiKey)}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!resp.ok) return null;
+    const doc = (await resp.json()) as FirestoreSplashRestDoc;
+    return extractSplashBgFromDoc(doc);
+  };
+
+  try {
+    let color: string | null = null;
+    if (cleanBranch && cleanBranch !== 'global') {
+      color = await fetchDocColor(`settings/${encodeURIComponent(cleanBranch)}/splash/default`);
+      if (!color) {
+        const listResp = await fetch(
+          `${baseDocUrl}/settings/${encodeURIComponent(cleanBranch)}/splash?key=${encodeURIComponent(
+            firebaseConfig.apiKey
+          )}`,
+          {
+            method: 'GET',
+            headers: { Accept: 'application/json' },
+            signal: AbortSignal.timeout(4000),
+          }
+        );
+        if (listResp.ok) {
+          const listJson = (await listResp.json()) as { documents?: FirestoreSplashRestDoc[] };
+          const firstDoc = listJson.documents?.[0];
+          color = extractSplashBgFromDoc(firstDoc);
+        }
+      }
+    }
+
+    if (!color) {
+      color = await fetchDocColor('settings/splash');
+    }
+
+    cachedSplashBgMap.set(cacheKey, { color, fetchedAt: now });
+    return color;
+  } catch (err) {
+    if (cached) return cached.color;
+    console.warn('Gagal membaca warna background splash dari Firestore:', err);
+    return null;
+  }
+}
+
+export function buildDynamicManifestJson(
+  settings: ManifestSettingsDoc,
+  splashBackgroundColor?: string | null
+) {
   const hasCustomIcon = Boolean(settings.iconUrl) && !isDefaultPresetSvgOrEmpty(settings.iconUrl);
   const versionToken = encodeURIComponent(
     settings.updatedAt || (settings.iconUrl ? computeShortHash(settings.iconUrl) : 'default')
@@ -208,6 +296,10 @@ export function buildDynamicManifestJson(settings: ManifestSettingsDoc) {
         },
       ];
 
+  const resolvedBackgroundColor = isValidHexColor(splashBackgroundColor || '')
+    ? splashBackgroundColor!.trim().toUpperCase()
+    : settings.themeColor;
+
   return {
     id: '/',
     name: settings.appName,
@@ -217,7 +309,7 @@ export function buildDynamicManifestJson(settings: ManifestSettingsDoc) {
     scope: '/',
     display: 'standalone',
     orientation: 'portrait',
-    background_color: settings.themeColor,
+    background_color: resolvedBackgroundColor,
     theme_color: settings.themeColor,
     lang: 'id',
     icons,
@@ -291,9 +383,16 @@ export async function resolveIconPngBuffer(
   return pngBuffer;
 }
 
-export async function serveDynamicManifest(res: MinimalResponse, forceRefresh = true): Promise<void> {
-  const settings = await getLiveManifestSettings(forceRefresh);
-  const manifest = buildDynamicManifestJson(settings);
+export async function serveDynamicManifest(
+  res: MinimalResponse,
+  forceRefresh = true,
+  branchId?: string | null
+): Promise<void> {
+  const [settings, splashBg] = await Promise.all([
+    getLiveManifestSettings(forceRefresh),
+    getLiveSplashBackgroundColor(branchId, forceRefresh),
+  ]);
+  const manifest = buildDynamicManifestJson(settings, splashBg);
 
   res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');

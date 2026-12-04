@@ -96,11 +96,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const adminPhone = adminDcPusat?.hp || '081234567890';
   const adminNama = adminDcPusat?.nama || 'Admin DC Pusat';
 
-  // Enforce /login route in browser history
+  // Enforce /login route in browser history while preserving ?branch= query parameter
   useEffect(() => {
     try {
+      const searchSuffix = window.location.search || '';
       if (window.location.pathname !== '/login') {
-        window.history.replaceState(null, '', '/login');
+        window.history.replaceState(null, '', `/login${searchSuffix}`);
       }
     } catch {}
   }, []);

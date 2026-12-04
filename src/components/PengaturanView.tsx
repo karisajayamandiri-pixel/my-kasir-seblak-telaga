@@ -40,6 +40,7 @@ import {
   OWNER_EMAIL,
 } from '../types';
 import { resetToDemoDataInFirestore, uploadManifestIcon } from '../services/firestoreSync';
+import { SplashScreenSettingsTab } from './SplashScreenSettingsTab';
 import { compressLogoImage } from '../utils/storage';
 import {
   DEFAULT_LOGO_URL,
@@ -94,7 +95,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
   const isOwnerEmail = effectiveEmail.trim().toLowerCase() === OWNER_EMAIL.toLowerCase();
 
   // Submenu navigation inside Pengaturan
-  const [activeSubTab, setActiveSubTab] = useState<'umum' | 'manifest'>('umum');
+  const [activeSubTab, setActiveSubTab] = useState<'umum' | 'manifest' | 'splash'>('umum');
 
   // Manifest draft state (synced with Firebase settings/manifest)
   const [draftManifestName, setDraftManifestName] = useState<string>(
@@ -540,6 +541,22 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
           <Smartphone className="w-4 h-4 shrink-0" />
           <span>Setting Manifest (Luar Aplikasi)</span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setActiveSubTab('splash');
+            setStatusMessage(null);
+          }}
+          className={`flex-1 sm:flex-initial px-5 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition cursor-pointer ${
+            activeSubTab === 'splash'
+              ? 'brand-tab-active'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+          }`}
+        >
+          <Sparkles className="w-4 h-4 shrink-0" />
+          <span>Splash Screen</span>
+        </button>
       </div>
 
       {/* Notification Banner */}
@@ -979,6 +996,14 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
             )}
           </div>
         </form>
+      )}
+
+      {activeSubTab === 'splash' && (
+        <SplashScreenSettingsTab
+          dataCabangList={dataCabangList}
+          onStatusMessage={setStatusMessage}
+          onSuccessToast={showSuccessToast}
+        />
       )}
 
       {activeSubTab === 'umum' && (

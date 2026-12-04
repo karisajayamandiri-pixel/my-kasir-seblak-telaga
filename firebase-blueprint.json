@@ -361,6 +361,22 @@
         "updatedAt": { "type": "string", "description": "Timestamp ISO update terakhir" }
       },
       "required": ["appName", "iconUrl", "themeColor", "updatedAt"]
+    },
+    "SplashSettings": {
+      "title": "SplashSettings",
+      "description": "Pengaturan Splash Screen global (settings/splash) dan per cabang (settings/{branch_id}/splash)",
+      "type": "object",
+      "properties": {
+        "logo": { "type": "string", "description": "URL atau asset logo splash screen" },
+        "judul": { "type": "string", "description": "Judul utama pada splash screen" },
+        "subJudul": { "type": "string", "description": "Sub judul pada splash screen" },
+        "copyright": { "type": "string", "description": "Teks copyright pada splash screen" },
+        "warnaBackgroundLoading": { "type": "string", "description": "Warna latar belakang loading & manifest background (HEX)" },
+        "durasi": { "type": "number", "description": "Durasi tampil splash screen (detik)" },
+        "branchId": { "type": "string", "description": "ID cabang pemilik splash screen atau global" },
+        "updatedAt": { "type": "string", "description": "Timestamp ISO update terakhir" }
+      },
+      "required": ["logo", "judul", "subJudul", "copyright", "warnaBackgroundLoading", "durasi"]
     }
   },
   "firestore": {
@@ -442,7 +458,11 @@
     },
     "/settings/{docId}": {
       "schema": "ManifestSettings",
-      "description": "Konfigurasi manifest aplikasi (document: manifest)"
+      "description": "Konfigurasi manifest & splash global aplikasi (document: manifest, splash)"
+    },
+    "/settings/{branchId}/splash/{splashDocId}": {
+      "schema": "SplashSettings",
+      "description": "Konfigurasi splash screen khusus masing-masing cabang"
     }
   }
 }

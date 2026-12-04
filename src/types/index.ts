@@ -508,4 +508,13 @@ export interface ManifestSettings {
   updatedAt: string;
 }
 
-
+export interface SplashSettings {
+  logo: string;
+  judul: string;
+  subJudul: string;
+  copyright: string;
+  warnaBackgroundLoading: string;
+  durasi: number;
+  branchId?: string;
+  updatedAt?: string;
+}

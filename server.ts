@@ -21,9 +21,11 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  // Dynamic Web App Manifest & PNG icon routes backed live by Firebase settings/manifest
-  app.get('/api/manifest', async (_req: Request, res: Response) => {
-    await serveDynamicManifest(res, true);
+  // Dynamic Web App Manifest & PNG icon routes backed live by Firebase settings/manifest & settings/splash
+  app.get('/api/manifest', async (req: Request, res: Response) => {
+    const rawBranch = Array.isArray(req.query?.branch) ? req.query.branch[0] : req.query?.branch;
+    const branchId = typeof rawBranch === 'string' ? rawBranch : null;
+    await serveDynamicManifest(res, true, branchId);
   });
 
   app.get('/manifest.json', (_req: Request, res: Response) => {

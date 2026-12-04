@@ -29,6 +29,7 @@ import {
   MenuCabang,
   AppSettings,
   ManifestSettings,
+  SplashSettings,
   GajiKaryawanSetting,
   SetoranToko,
   OWNER_EMAIL,
@@ -47,6 +48,7 @@ import {
   normalizeManifestSettings,
   syncManifestSettingsToDocument,
 } from './utils/manifestSettings';
+import { getSplashBranchIdFromUrl } from './utils/splashSettings';
 import {
   STORAGE_KEYS,
   loadFromStorage,
@@ -87,12 +89,14 @@ import {
   firestoreSaveManifestSettings,
   firestoreSaveSetoranToko,
   firestoreClearSetoranTokoPhoto,
+  subscribeToSplashSettings,
 } from './services/firestoreSync';
 import { testConnection } from './firebase';
 
 // Components
 import { Navbar } from './components/Navbar';
 import { LoginModal } from './components/LoginModal';
+import { SplashScreenOverlay } from './components/SplashScreenOverlay';
 import { DashboardView } from './components/DashboardView';
 import { PosView } from './components/PosView';
 import { BahanBakuView } from './components/BahanBakuView';
@@ -254,6 +258,12 @@ export default function App() {
     )
   );
 
+  // Pengaturan Splash Screen (Firebase ONLY: settings/splash atau settings/{branch_id}/splash)
+  const [urlSplashBranchId] = useState<string | null>(() => getSplashBranchIdFromUrl());
+  const [splashData, setSplashData] = useState<SplashSettings | null>(null);
+  const [isSplashLoading, setIsSplashLoading] = useState<boolean>(true);
+  const [showBootSplash, setShowBootSplash] = useState<boolean>(true);
+
   // Print Modal State
   const [printModalState, setPrintModalState] = useState<{
     isOpen: boolean;
@@ -302,10 +312,11 @@ export default function App() {
   // Sync route in browser address bar & enforce login check on every route
   useEffect(() => {
     try {
+      const searchSuffix = window.location.search || '';
       if (!currentUser) {
-        window.history.replaceState(null, '', '/login');
+        window.history.replaceState(null, '', `/login${searchSuffix}`);
       } else {
-        window.history.replaceState(null, '', `/${activeTab}`);
+        window.history.replaceState(null, '', `/${activeTab}${searchSuffix}`);
       }
     } catch {
       // Safe fallback
@@ -318,10 +329,33 @@ export default function App() {
     syncDocumentBranding(appSettings);
   }, [appSettings]);
 
-  // Sinkronkan tag <link rel="manifest"> & meta install ke Setting Manifest tanpa mengubah header dalam app
+  // Sinkronkan tag <link rel="manifest"> & meta install ke Setting Manifest & branch aktif tanpa mengubah header dalam app
   useEffect(() => {
-    syncManifestSettingsToDocument(manifestSettings);
-  }, [manifestSettings]);
+    syncManifestSettingsToDocument(manifestSettings, urlSplashBranchId);
+  }, [manifestSettings, urlSplashBranchId]);
+
+  // Baca Splash Screen langsung dari Firebase Firestore (tanpa localStorage & tanpa hardcode)
+  useEffect(() => {
+    const safetyTimer = window.setTimeout(() => {
+      setIsSplashLoading(false);
+    }, 4500);
+
+    const unsubscribeSplash = subscribeToSplashSettings(urlSplashBranchId, ({
+      effectiveSplash,
+      loading,
+    }) => {
+      setSplashData(effectiveSplash);
+      if (!loading) {
+        window.clearTimeout(safetyTimer);
+        setIsSplashLoading(false);
+      }
+    });
+
+    return () => {
+      window.clearTimeout(safetyTimer);
+      unsubscribeSplash();
+    };
+  }, [urlSplashBranchId]);
 
   // Realtime Firestore synchronization for all data (AUTO-SEED PERMANENTLY DISABLED)
   useEffect(() => {
@@ -2035,18 +2069,27 @@ export default function App() {
   // Requirement 2: Enforce Login on link open (redirect ke /login dulu)
   if (!currentUser) {
     return (
-      <LoginModal
-        karyawanList={karyawanList}
-        dataCabangList={dataCabangList}
-        appSettings={appSettings}
-        onLoginSuccess={handleLoginSuccess}
-        onUpdateKaryawan={(updatedK) => {
-          setKaryawanList((prev) =>
-            prev.map((item) => (item.id === updatedK.id ? updatedK : item))
-          );
-          firestoreSaveKaryawan(updatedK);
-        }}
-      />
+      <>
+        {showBootSplash && (
+          <SplashScreenOverlay
+            isLoadingFirestore={isSplashLoading}
+            splashData={splashData}
+            onFinish={() => setShowBootSplash(false)}
+          />
+        )}
+        <LoginModal
+          karyawanList={karyawanList}
+          dataCabangList={dataCabangList}
+          appSettings={appSettings}
+          onLoginSuccess={handleLoginSuccess}
+          onUpdateKaryawan={(updatedK) => {
+            setKaryawanList((prev) =>
+              prev.map((item) => (item.id === updatedK.id ? updatedK : item))
+            );
+            firestoreSaveKaryawan(updatedK);
+          }}
+        />
+      </>
     );
   }
 
