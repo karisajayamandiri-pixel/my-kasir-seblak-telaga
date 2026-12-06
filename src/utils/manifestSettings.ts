@@ -26,7 +26,13 @@ export function isSolidColorIconSvg(url?: string): boolean {
   }
 }
 
-export const DEFAULT_SPLASH_ICON_URL = buildSolidColorIconDataUrl(DEFAULT_MANIFEST_THEME_COLOR);
+export const DEFAULT_SPLASH_ICON_URL = '/splash-empty.png';
+
+export function isEmptyOrTransparentSplashIcon(url?: string): boolean {
+  const clean = (url || '').trim();
+  if (!clean || clean === DEFAULT_SPLASH_ICON_URL) return true;
+  return isSolidColorIconSvg(clean);
+}
 
 export interface ManifestIconPreset {
   id: string;
@@ -102,7 +108,11 @@ export function normalizeManifestSettings(
 ): ManifestSettings {
   const cleanName = (raw?.appName || DEFAULT_MANIFEST_APP_NAME).trim() || DEFAULT_MANIFEST_APP_NAME;
   const cleanIcon = (raw?.iconUrl || DEFAULT_MANIFEST_SETTINGS.iconUrl).trim() || DEFAULT_MANIFEST_SETTINGS.iconUrl;
-  const cleanSplashIcon = (raw?.splashIconUrl || DEFAULT_SPLASH_ICON_URL).trim() || DEFAULT_SPLASH_ICON_URL;
+  const rawSplash = (raw?.splashIconUrl || '').trim();
+  const cleanSplashIcon =
+    !rawSplash || rawSplash === DEFAULT_SPLASH_ICON_URL || isSolidColorIconSvg(rawSplash)
+      ? DEFAULT_SPLASH_ICON_URL
+      : rawSplash;
   const rawColor = (raw?.themeColor || DEFAULT_MANIFEST_THEME_COLOR).trim().toUpperCase();
   const cleanColor = isValidHexColor(rawColor) ? rawColor : DEFAULT_MANIFEST_THEME_COLOR;
 
@@ -169,12 +179,19 @@ export function syncManifestSettingsToDocument(
   if (appleTitle) appleTitle.content = normalized.appName;
 
   const versionQuery = normalized.updatedAt ? `&v=${encodeURIComponent(normalized.updatedAt)}` : '';
-  const homeIconHref = `/api/manifest-icon?role=home&size=192${versionQuery}`;
-  const splashStartupHref = `/api/manifest-icon?role=splash&size=512${versionQuery}`;
+  const homeIconHref = `/api/manifest-icon?role=home&size=512${versionQuery}`;
+  const splashStartupHref = isEmptyOrTransparentSplashIcon(normalized.splashIconUrl)
+    ? DEFAULT_SPLASH_ICON_URL
+    : `/api/manifest-icon?role=splash&size=512${versionQuery}`;
 
   const appleIconLink = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
   if (appleIconLink && appleIconLink.getAttribute('href') !== homeIconHref) {
     appleIconLink.setAttribute('href', homeIconHref);
+  }
+
+  const faviconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+  if (faviconLink && faviconLink.getAttribute('href') !== homeIconHref) {
+    faviconLink.setAttribute('href', homeIconHref);
   }
 
   let appleStartupLink = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-startup-image"]');

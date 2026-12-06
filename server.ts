@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -32,6 +33,21 @@ async function startServer() {
     const rawBranch = Array.isArray(req.query?.branch) ? req.query.branch[0] : req.query?.branch;
     const branchId = typeof rawBranch === 'string' ? rawBranch : null;
     await serveDynamicManifest(res, true, branchId);
+  });
+
+  app.get('/splash-empty.png', (_req: Request, res: Response) => {
+    const candidates = [
+      path.join(__dirname, 'public', 'splash-empty.png'),
+      path.join(__dirname, 'dist', 'splash-empty.png'),
+    ];
+    const target = candidates.find((p) => fs.existsSync(p));
+    if (target) {
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+      res.sendFile(target);
+      return;
+    }
+    res.status(404).end();
   });
 
   app.get(

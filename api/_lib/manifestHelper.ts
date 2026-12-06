@@ -37,13 +37,7 @@ export interface MinimalResponse {
 const DEFAULT_MANIFEST_APP_NAME = 'My Telaga';
 const DEFAULT_MANIFEST_THEME_COLOR = '#EA580B';
 const DEFAULT_MERAH_SVG_MARKER = 'stop-color="#EF4444"';
-
-function buildSolidOrangeSvgDataUrl(): string {
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#EA580B"/></svg>';
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}
-
-const DEFAULT_SOLID_SPLASH_ICON_URL = buildSolidOrangeSvgDataUrl();
+const DEFAULT_EMPTY_SPLASH_ICON_URL = '/splash-empty.png';
 
 function resolveProjectRootFile(relativePath: string): string | null {
   const candidates = [
@@ -84,7 +78,11 @@ function isValidHexColor(value?: string): boolean {
 export function normalizeManifestDoc(raw?: Partial<ManifestSettingsDoc> | null): ManifestSettingsDoc {
   const appName = (raw?.appName || DEFAULT_MANIFEST_APP_NAME).trim() || DEFAULT_MANIFEST_APP_NAME;
   const iconUrl = (raw?.iconUrl || '').trim();
-  const splashIconUrl = (raw?.splashIconUrl || DEFAULT_SOLID_SPLASH_ICON_URL).trim() || DEFAULT_SOLID_SPLASH_ICON_URL;
+  const rawSplash = (raw?.splashIconUrl || '').trim();
+  const splashIconUrl =
+    !rawSplash || rawSplash === DEFAULT_EMPTY_SPLASH_ICON_URL || extractSolidColorHexFromSvg(rawSplash)
+      ? DEFAULT_EMPTY_SPLASH_ICON_URL
+      : rawSplash;
   const rawColor = (raw?.themeColor || DEFAULT_MANIFEST_THEME_COLOR).trim().toUpperCase();
   const themeColor = isValidHexColor(rawColor) ? rawColor : DEFAULT_MANIFEST_THEME_COLOR;
   const updatedAt = (raw?.updatedAt || '').trim();
@@ -128,6 +126,12 @@ function extractSolidColorHexFromSvg(iconUrl: string): string | null {
   return null;
 }
 
+function isEmptySplashIcon(splashUrl?: string): boolean {
+  const clean = (splashUrl || '').trim();
+  if (!clean || clean === DEFAULT_EMPTY_SPLASH_ICON_URL) return true;
+  return Boolean(extractSolidColorHexFromSvg(clean));
+}
+
 interface FirestoreRestDoc {
   fields?: {
     appName?: { stringValue?: string };
@@ -150,6 +154,7 @@ let cachedManifest: { data: ManifestSettingsDoc; fetchedAt: number } | null = nu
 const cachedSplashBgMap = new Map<string, { color: string | null; fetchedAt: number }>();
 const iconPngCache = new Map<string, Buffer>();
 const solidIconPngCache = new Map<string, Buffer>();
+const emptyIconPngCache = new Map<number, Buffer>();
 const CACHE_TTL_MS = 1000;
 
 export function clearManifestCache() {
@@ -157,6 +162,7 @@ export function clearManifestCache() {
   cachedSplashBgMap.clear();
   iconPngCache.clear();
   solidIconPngCache.clear();
+  emptyIconPngCache.clear();
 }
 
 export async function getLiveManifestSettings(forceRefresh = false): Promise<ManifestSettingsDoc> {
@@ -293,31 +299,28 @@ export function buildDynamicManifestJson(
     : DEFAULT_MANIFEST_THEME_COLOR;
 
   const homeVersionToken = encodeURIComponent(
-    settings.updatedAt || (settings.iconUrl ? computeShortHash(settings.iconUrl) : 'home-default')
+    `${resolvedThemeColor.slice(1)}-${
+      settings.updatedAt || (settings.iconUrl ? computeShortHash(settings.iconUrl) : 'home-default')
+    }`
   );
-  const solidHex = extractSolidColorHexFromSvg(settings.splashIconUrl);
+  const useEmptySplash = isEmptySplashIcon(settings.splashIconUrl);
   const splashVersionToken = encodeURIComponent(
-    solidHex
-      ? `solid-${solidHex.slice(1).toLowerCase()}`
-      : settings.updatedAt || computeShortHash(settings.splashIconUrl)
+    settings.updatedAt || computeShortHash(settings.splashIconUrl)
   );
 
-  // Separate App Install Icon (role=home, 192x192) & Splash Screen Icon (role=splash, 512x512 solid #EA580B or custom)
+  // 1. Home Screen Icon (512x512, solid background, purpose: "maskable")
+  // 2. Splash Screen Icon (/splash-empty.png 512x512 100% transparent, purpose: "any" -> plain background_color)
   const icons = [
     {
-      src: `/api/manifest-icon?role=home&size=192&v=${homeVersionToken}`,
-      sizes: '192x192',
-      type: 'image/png',
-      purpose: 'any',
-    },
-    {
-      src: `/api/manifest-icon?role=home&size=192&v=${homeVersionToken}`,
-      sizes: '192x192',
+      src: `/api/manifest-icon?role=home&size=512&v=${homeVersionToken}`,
+      sizes: '512x512',
       type: 'image/png',
       purpose: 'maskable',
     },
     {
-      src: `/api/manifest-icon?role=splash&size=512&v=${splashVersionToken}`,
+      src: useEmptySplash
+        ? DEFAULT_EMPTY_SPLASH_ICON_URL
+        : `/api/manifest-icon?role=splash&size=512&v=${splashVersionToken}`,
       sizes: '512x512',
       type: 'image/png',
       purpose: 'any',
@@ -389,7 +392,7 @@ export async function resolveIconUrlToPngBuffer(
         width: size,
         height: size,
         channels: 4,
-        background: backgroundHex || DEFAULT_MANIFEST_THEME_COLOR,
+        background: hexToRgbChannels(backgroundHex || DEFAULT_MANIFEST_THEME_COLOR),
       },
     })
       .composite([{ input: inner, gravity: 'center' }])
@@ -441,6 +444,23 @@ async function getSolidColorPngBuffer(
   return buf;
 }
 
+async function getTransparentEmptyPngBuffer(size: 192 | 512): Promise<Buffer> {
+  const existing = emptyIconPngCache.get(size);
+  if (existing) return existing;
+  const buf = await sharp({
+    create: {
+      width: size,
+      height: size,
+      channels: 4,
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+    },
+  })
+    .png()
+    .toBuffer();
+  emptyIconPngCache.set(size, buf);
+  return buf;
+}
+
 export async function serveDynamicManifest(
   res: MinimalResponse,
   forceRefresh = true,
@@ -464,21 +484,19 @@ export async function serveDynamicManifestIcon(req: MinimalRequest, res: Minimal
   const roleParamRaw = Array.isArray(req.query?.role) ? req.query?.role[0] : req.query?.role;
   const reqPath = req.path || req.url || '';
   const size: 192 | 512 = sizeParam === '192' || reqPath.includes('192') ? 192 : 512;
-  const isMaskable = reqPath.includes('maskable');
 
   const inferredRole =
     roleParamRaw === 'home' || roleParamRaw === 'splash'
       ? roleParamRaw
-      : reqPath.includes('apple-touch-icon') || reqPath.includes('192')
+      : reqPath.includes('apple-touch-icon') || reqPath.includes('192') || reqPath.includes('maskable')
       ? 'home'
       : 'splash';
 
   const settings = await getLiveManifestSettings(true);
 
   if (inferredRole === 'splash') {
-    const splashSource = settings.splashIconUrl || DEFAULT_SOLID_SPLASH_ICON_URL;
-    const solidHex = extractSolidColorHexFromSvg(splashSource);
-    if (!solidHex && !splashSource.startsWith('/')) {
+    const splashSource = settings.splashIconUrl || DEFAULT_EMPTY_SPLASH_ICON_URL;
+    if (!isEmptySplashIcon(splashSource) && !splashSource.startsWith('/')) {
       try {
         const customSplashBuf = await resolveIconUrlToPngBuffer(
           splashSource,
@@ -494,24 +512,20 @@ export async function serveDynamicManifestIcon(req: MinimalRequest, res: Minimal
           return;
         }
       } catch (err) {
-        console.warn('Gagal merender splash icon kustom, fallback ke solid #EA580B:', err);
+        console.warn('Gagal merender splash icon kustom, fallback ke splash-empty.png:', err);
       }
     }
 
     try {
-      const solidBuf = await getSolidColorPngBuffer(
-        size,
-        solidHex || settings.themeColor || DEFAULT_MANIFEST_THEME_COLOR
-      );
+      const emptyBuf = await getTransparentEmptyPngBuffer(size);
       res.setHeader('Content-Type', 'image/png');
       res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
-      res.status(200).send(solidBuf);
+      res.status(200).send(emptyBuf);
       return;
     } catch {
-      const fallbackFileName = size === 192 ? 'manifest-icon-192.png' : 'manifest-icon-512.png';
       const targetFile =
-        resolveProjectRootFile(path.join('public', fallbackFileName)) ||
-        resolveProjectRootFile(path.join('dist', fallbackFileName));
+        resolveProjectRootFile(path.join('public', 'splash-empty.png')) ||
+        resolveProjectRootFile(path.join('dist', 'splash-empty.png'));
       if (targetFile && fs.existsSync(targetFile)) {
         res.setHeader('Content-Type', 'image/png');
         res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
@@ -523,16 +537,18 @@ export async function serveDynamicManifestIcon(req: MinimalRequest, res: Minimal
     }
   }
 
-  // role === 'home' -> Icon Aplikasi untuk Instal HP (My Telaga logo dari Firestore settings/manifest.iconUrl)
+  // role === 'home' -> Icon Home Screen 512x512 maskable dengan latar belakang warna solid
+  const useSolidMaskBg = true;
+  const solidBgHex = settings.themeColor || DEFAULT_MANIFEST_THEME_COLOR;
   const homeSource = settings.iconUrl;
   if (homeSource && !homeSource.startsWith('/pwa-') && !homeSource.startsWith('/manifest-icon-')) {
     try {
       const homeBuf = await resolveIconUrlToPngBuffer(
         homeSource,
         size,
-        isMaskable,
-        settings.themeColor || DEFAULT_MANIFEST_THEME_COLOR,
-        `home:${settings.updatedAt}`
+        useSolidMaskBg,
+        solidBgHex,
+        `home:${solidBgHex}:${settings.updatedAt}`
       );
       if (homeBuf && homeBuf.length > 0) {
         res.setHeader('Content-Type', 'image/png');
@@ -545,7 +561,7 @@ export async function serveDynamicManifestIcon(req: MinimalRequest, res: Minimal
     }
   }
 
-  const solidFallback = await getSolidColorPngBuffer(size, DEFAULT_MANIFEST_THEME_COLOR).catch(() => null);
+  const solidFallback = await getSolidColorPngBuffer(size, solidBgHex).catch(() => null);
   if (solidFallback) {
     res.setHeader('Content-Type', 'image/png');
     res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
