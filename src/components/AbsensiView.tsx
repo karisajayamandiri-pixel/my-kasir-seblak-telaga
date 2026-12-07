@@ -28,6 +28,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Save,
+  Eye,
+  Store,
 } from 'lucide-react';
 import { Karyawan, Absensi, DataCabang, PengaturanOff, GajiKaryawanSetting, SlipGajiData, AppSettings, AllTokoState, ActiveTab } from '../types';
 import { getTodayStr, getNowTimeStr, getNowShortTime, formatRupiah, STORAGE_KEYS, loadFromStorage, saveToStorage } from '../utils/storage';
@@ -117,6 +119,8 @@ export const AbsensiView: React.FC<AbsensiViewProps> = ({
   const liveCurrentUser = karyawanList.find((k) => k.id === currentUser.id) || currentUser;
   const targetJamMasuk = normalizeHHmm(liveCurrentUser.jamMasukJadwal, '08:00');
   const targetJamPulang = normalizeHHmm(liveCurrentUser.jamPulangJadwal, '17:00');
+  const isOwnerEmployee = (k: Karyawan) => (k.jabatan || '').trim().toUpperCase() === 'OWNER';
+  const nonOwnerKaryawanList = karyawanList.filter((k) => !isOwnerEmployee(k));
 
   const activeBranches = getStoreBranchNames(dataCabangList);
 
@@ -287,7 +291,7 @@ export const AbsensiView: React.FC<AbsensiViewProps> = ({
       'DC PUSAT';
     setSelectedCabangForGaji(initialBranch);
 
-    const branchEmployees = karyawanList.filter((k) =>
+    const branchEmployees = nonOwnerKaryawanList.filter((k) =>
       isSameBranch(k.cabang_id || k.branchId || k.cabang, initialBranch, dataCabangList)
     );
 
@@ -310,7 +314,7 @@ export const AbsensiView: React.FC<AbsensiViewProps> = ({
 
   const handleSelectCabangChange = (cabangNama: string) => {
     setSelectedCabangForGaji(cabangNama);
-    const branchEmployees = karyawanList.filter((k) =>
+    const branchEmployees = nonOwnerKaryawanList.filter((k) =>
       isSameBranch(k.cabang_id || k.branchId || k.cabang, cabangNama, dataCabangList)
     );
 
@@ -327,7 +331,7 @@ export const AbsensiView: React.FC<AbsensiViewProps> = ({
     e.preventDefault();
     if (!selectedCabangForGaji) return;
 
-    const branchEmployees = karyawanList.filter((k) =>
+    const branchEmployees = nonOwnerKaryawanList.filter((k) =>
       isSameBranch(k.cabang_id || k.branchId || k.cabang, selectedCabangForGaji, dataCabangList)
     );
 
@@ -427,9 +431,10 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
     onOpenPrintModal('slipGaji', slipData);
   };
 
-  // Simulation time toggle (Optional helper so users can easily test 07:50 vs 08:15)
-  const [useSimulationTime, setUseSimulationTime] = useState<boolean>(false);
+  // Simulation time toggle for Owner monitoring & schedule preview
+  const [useSimulationTime, setUseSimulationTime] = useState<boolean>(true);
   const [simulatedTime, setSimulatedTime] = useState<string>('07:55:00');
+  const [ownerSimCabangFilter, setOwnerSimCabangFilter] = useState<string>('Semua');
 
   // Modal State for Self Izin / Sakit / Off / Libur
   const [showIzinModal, setShowIzinModal] = useState<boolean>(false);
@@ -508,8 +513,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
   const enforceOperationalOrder = shouldEnforceBranchOperationalGate(currentUser, dataCabangList);
   const canManageBukaTutup = !['kitchen', 'crew store', 'driver'].includes(roleNorm);
   const mustOpenStoreBeforeAbsen = enforceOperationalOrder && effectiveMyStoreStatus !== 'Buka';
-  const isBeforeJamPulang =
-    !(isOwner && useSimulationTime) && compareHHmm(nowClock, targetJamPulang) < 0;
+  const isBeforeJamPulang = compareHHmm(nowClock, targetJamPulang) < 0;
 
   // Calculate duration between HH:mm:ss and HH:mm:ss safely without NaN
   const calculateDuration = (start: string, end: string): string => {
@@ -536,8 +540,9 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
     }
   };
 
-  // 1. Absen Masuk Mandiri
+  // 1. Absen Masuk Mandiri (Owner tidak melakukan absen pribadi)
   const handleAbsenMasukSaya = () => {
+    if (isOwner) return;
     // Proteksi: Jadwal OFF yang sudah ditentukan oleh Admin DC Pusat tidak bisa diubah karyawan
     if (myTodayAbsen && myTodayAbsen.status === 'Off' && !isDcPusatOrOwner) {
       setAbsensiNotice({
@@ -557,7 +562,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
       return;
     }
 
-    const jamMasuk = (isOwner && useSimulationTime) ? simulatedTime : getNowTimeStr();
+    const jamMasuk = getNowTimeStr();
     // Rule: Telat jika melewati targetJamMasuk karyawan
     const isLate = isClockInLate(jamMasuk, targetJamMasuk);
     const status: Absensi['status'] = isLate ? 'Terlambat' : 'Tepat Waktu';
@@ -591,8 +596,9 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
     onAddAbsensi(newAbsen);
   };
 
-  // 2. Absen Pulang Mandiri
+  // 2. Absen Pulang Mandiri (Owner tidak melakukan absen pribadi)
   const handleAbsenPulangSaya = () => {
+    if (isOwner) return;
     if (!myTodayAbsen || !isClockedInWorkToday || isClockedOutWorkToday) return;
     if (myOpenShift) {
       setAbsensiNotice({
@@ -608,7 +614,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
       });
       return;
     }
-    const jamPulang = (isOwner && useSimulationTime) ? `${targetJamPulang}:00` : getNowTimeStr();
+    const jamPulang = getNowTimeStr();
     const durasi = calculateDuration(myTodayAbsen.jamMasuk, jamPulang);
     onAbsenPulang(myTodayAbsen.id, jamPulang, durasi);
   };
@@ -616,6 +622,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
   // 3. Izin / Sakit / Off / Libur Mandiri
   const handleSubmitIzinSakitSaya = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isOwner) return;
     setFormError(null);
 
     // Proteksi: Cek apakah tanggal yang dipilih sudah memiliki Jadwal OFF yang ditentukan oleh DC Pusat/Owner
@@ -1187,7 +1194,9 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
             </h2>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Setiap karyawan (Crew Store, Driver, Cashier, Kepala Toko, SPV, Admin) wajib absen masuk, pulang, atau mengajukan izin/sakit menggunakan <strong>akun login masing-masing</strong>.
+            {isOwner
+              ? 'Pantau kehadiran seluruh karyawan & cabang serta uji simulasi jam operasional tanpa jam masuk/pulang pribadi Owner.'
+              : <>Setiap karyawan (Crew Store, Driver, Cashier, Kepala Toko, SPV, Admin) wajib absen masuk, pulang, atau mengajukan izin/sakit menggunakan <strong>akun login masing-masing</strong>.</>}
           </p>
         </div>
 
@@ -1267,7 +1276,294 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
       {/* TAB 1: PRESENSI HARIAN & MANDIRI */}
       {activeSubTab === 'presensi' && (
         <div className="space-y-6">
-          {/* CARD 1: ABSENSI MANDIRI AKUN LOGIN (Wajib Akun Sendiri) */}
+          {/* CARD 1: MODE SIMULASI OWNER vs ABSENSI MANDIRI KARYAWAN */}
+          {isOwner ? (
+            <div className="bg-white dark:bg-slate-900 rounded-3xl border-2 border-purple-200 dark:border-purple-900/60 p-6 shadow-sm space-y-5">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[10px] font-black bg-purple-100 dark:bg-purple-950/60 text-purple-900 dark:text-purple-300 px-2.5 py-0.5 rounded-full uppercase">
+                      OWNER &bull; MODE SIMULASI &amp; PEMANTAUAN
+                    </span>
+                    <span className="text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 px-2.5 py-0.5 rounded-full">
+                      Tanpa Jam Masuk &amp; Jam Pulang
+                    </span>
+                  </div>
+                  <h3 className="text-lg font-black text-slate-800 dark:text-slate-100 mt-1.5 flex items-center gap-2">
+                    <Eye className="w-5 h-5 text-purple-600 dark:text-purple-400" />
+                    <span>Pantau &amp; Simulasi Operasional: {currentUser.nama}</span>
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                    Tanggal: <strong>{today}</strong> &bull; Jam Aktual: <strong>{nowClock} WIB</strong> &bull; Owner tidak perlu absen masuk/pulang (simulasi hanya untuk memantau seluruh cabang &amp; karyawan).
+                  </p>
+                </div>
+
+                {/* Owner Simulation Time Controls */}
+                <div className="bg-slate-50 dark:bg-slate-800 p-3 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs space-y-2 self-start lg:self-auto">
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <label className="text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={useSimulationTime}
+                        onChange={(e) => setUseSimulationTime(e.target.checked)}
+                        className="rounded text-purple-600"
+                      />
+                      <span>Aktifkan Simulasi Jam:</span>
+                    </label>
+                    <input
+                      type="time"
+                      disabled={!useSimulationTime}
+                      value={simulatedTime.slice(0, 5)}
+                      onChange={(e) => setSimulatedTime(`${normalizeHHmm(e.target.value, '08:00')}:00`)}
+                      className="px-2.5 py-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg font-black tabular-nums text-xs text-slate-800 dark:text-slate-100 disabled:opacity-50"
+                    />
+                  </div>
+                  {useSimulationTime && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[
+                        { label: '07:45 (Tepat)', val: '07:45:00' },
+                        { label: '08:15 (Telat)', val: '08:15:00' },
+                        { label: '17:00 (Pulang)', val: '17:00:00' },
+                        { label: '20:00 (Tutup)', val: '20:00:00' },
+                      ].map((preset) => (
+                        <button
+                          key={preset.val}
+                          type="button"
+                          onClick={() => setSimulatedTime(preset.val)}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer tabular-nums ${
+                            simulatedTime === preset.val
+                              ? 'bg-purple-600 text-white shadow-xs'
+                              : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {(() => {
+                const simClock = useSimulationTime ? normalizeHHmm(simulatedTime.slice(0, 5), nowClock) : nowClock;
+                const activeEmps = nonOwnerKaryawanList.filter((k) => k.status !== 'Nonaktif');
+                const simBranchFilteredEmps = activeEmps.filter((k) => {
+                  const empBranch = getBranchName(k.cabang_id || k.branchId || k.cabang, dataCabangList) || k.cabang || '';
+                  if (ownerSimCabangFilter !== 'Semua' && !isSameBranch(empBranch, ownerSimCabangFilter, dataCabangList)) {
+                    return false;
+                  }
+                  if (searchCabangInput.trim() && !empBranch.toLowerCase().includes(searchCabangInput.toLowerCase().trim())) {
+                    return false;
+                  }
+                  return true;
+                });
+
+                const openBranchCount = activeBranches.filter((b) => {
+                  const st = getTokoStateForBranch(tokoState, b, dataCabangList);
+                  return getEffectiveTokoStatus(st, today) === 'Buka';
+                }).length;
+
+                const todayWorkAbsenMap = new Map<string, Absensi>();
+                absensiList
+                  .filter((a) => a.tanggal === today)
+                  .forEach((a) => {
+                    const key = a.karyawanId || a.karyawan_id || '';
+                    if (key && !todayWorkAbsenMap.has(key)) todayWorkAbsenMap.set(key, a);
+                  });
+
+                return (
+                  <div className="space-y-4">
+                    {/* Branch Operational Status + Simulation */}
+                    <div className="space-y-2">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <h4 className="text-xs font-black text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                          <Store className="w-4 h-4 text-orange-600" />
+                          <span>
+                            Pantau &amp; Simulasi Cabang ({openBranchCount}/{activeBranches.length} Buka) — Jam {useSimulationTime ? `${simClock} (Simulasi)` : `${simClock} (Aktual)`}
+                          </span>
+                        </h4>
+                        <div className="flex flex-wrap gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setOwnerSimCabangFilter('Semua')}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold cursor-pointer transition ${
+                              ownerSimCabangFilter === 'Semua'
+                                ? 'bg-slate-900 dark:bg-orange-600 text-white'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            Semua Cabang
+                          </button>
+                          {activeBranches.map((b) => (
+                            <button
+                              key={b}
+                              type="button"
+                              onClick={() => setOwnerSimCabangFilter(b)}
+                              className={`px-2.5 py-1 rounded-lg text-[10px] font-bold cursor-pointer transition ${
+                                ownerSimCabangFilter === b
+                                  ? 'bg-slate-900 dark:bg-orange-600 text-white'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              {b}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+                        {activeBranches
+                          .filter((b) => ownerSimCabangFilter === 'Semua' || isSameBranch(b, ownerSimCabangFilter, dataCabangList))
+                          .map((b) => {
+                            const branchObj = dataCabangList.find((dc) => dc.nama === b);
+                            const bJamBuka = normalizeHHmm(branchObj?.jamBuka, '08:00');
+                            const bJamTutup = normalizeHHmm(branchObj?.jamTutup, '20:00');
+                            const st = getTokoStateForBranch(tokoState, b, dataCabangList);
+                            const effStatus = getEffectiveTokoStatus(st, today);
+                            const activeShift = getActiveShiftForBranch(st, today);
+                            const overnight = compareHHmm(bJamTutup, bJamBuka) <= 0;
+                            const simCanOpen = overnight
+                              ? !(compareHHmm(simClock, bJamBuka) < 0 && compareHHmm(simClock, bJamTutup) >= 0)
+                              : compareHHmm(simClock, bJamBuka) >= 0;
+                            const simCanClose = overnight
+                              ? compareHHmm(simClock, bJamTutup) >= 0 && compareHHmm(simClock, bJamBuka) < 0
+                              : compareHHmm(simClock, bJamTutup) >= 0;
+
+                            return (
+                              <div
+                                key={b}
+                                className="p-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 space-y-1.5"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-black text-slate-800 dark:text-slate-100">{b}</span>
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                                      effStatus === 'Buka'
+                                        ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                                        : effStatus === 'Tutup'
+                                        ? 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                                        : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                                    }`}
+                                  >
+                                    {effStatus}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                                  Jadwal: <strong>{bJamBuka} - {bJamTutup} WIB</strong> &bull;{' '}
+                                  {activeShift ? `Shift #${activeShift.shiftKe} (${activeShift.kasirNama})` : 'Belum Buka Shift'}
+                                </div>
+                                <div className="flex flex-wrap gap-1.5 pt-0.5 text-[10px] font-bold">
+                                  <span className={`px-2 py-0.5 rounded-md ${simCanOpen ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300' : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300'}`}>
+                                    {simCanOpen ? `Jam ${simClock}: Boleh Buka` : `Jam ${simClock}: Belum Jam Buka`}
+                                  </span>
+                                  <span className={`px-2 py-0.5 rounded-md ${simCanClose ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}`}>
+                                    {simCanClose ? 'Boleh Tutup' : `Tutup Mulai ${bJamTutup}`}
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                      </div>
+                    </div>
+
+                    {/* Employee Simulation Preview Table */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <h4 className="text-xs font-black text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                          <UserCheck className="w-4 h-4 text-purple-600" />
+                          <span>Simulasi Aturan Jam Masuk &amp; Pulang Karyawan ({simBranchFilteredEmps.length} Staf)</span>
+                        </h4>
+                        <span className="text-[10px] text-slate-400">
+                          Hanya simulasi pemantauan — tidak menyimpan absensi Owner
+                        </span>
+                      </div>
+
+                      <div className="overflow-x-auto max-h-64 overflow-y-auto border border-slate-200 dark:border-slate-700 rounded-2xl">
+                        <table className="w-full text-left text-xs">
+                          <thead className="sticky top-0 bg-slate-100 dark:bg-slate-800 text-[10px] font-bold uppercase text-slate-600 dark:text-slate-300">
+                            <tr>
+                              <th className="py-2.5 px-3">Karyawan / Cabang</th>
+                              <th className="py-2.5 px-3">Jadwal Kerja</th>
+                              <th className="py-2.5 px-3">Status Aktual ({today})</th>
+                              <th className="py-2.5 px-3">Simulasi Jam {simClock}</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                            {simBranchFilteredEmps.map((emp) => {
+                              const empBranch = getBranchName(emp.cabang_id || emp.branchId || emp.cabang, dataCabangList) || emp.cabang;
+                              const empMasuk = normalizeHHmm(emp.jamMasukJadwal, '08:00');
+                              const empPulang = normalizeHHmm(emp.jamPulangJadwal, '17:00');
+                              const rec = todayWorkAbsenMap.get(emp.id);
+                              const actualLabel = rec
+                                ? rec.jamPulang && rec.jamPulang !== '-'
+                                  ? `${rec.status} (Pulang ${rec.jamPulang})`
+                                  : rec.jamMasuk && rec.jamMasuk !== '-'
+                                  ? `${rec.status} (${rec.jamMasuk})`
+                                  : rec.status
+                                : 'Belum Absen';
+                              const simLate = isClockInLate(simClock, empMasuk);
+                              const simCanLeave = compareHHmm(simClock, empPulang) >= 0;
+
+                              return (
+                                <tr key={emp.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                                  <td className="py-2 px-3">
+                                    <div className="font-bold text-slate-800 dark:text-slate-100">{emp.nama}</div>
+                                    <div className="text-[10px] text-slate-400">
+                                      {emp.jabatan} &bull; {empBranch}
+                                    </div>
+                                  </td>
+                                  <td className="py-2 px-3 font-bold tabular-nums text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                                    {empMasuk} - {empPulang}
+                                  </td>
+                                  <td className="py-2 px-3 whitespace-nowrap">
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                        !rec
+                                          ? 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                                          : rec.status === 'Tepat Waktu'
+                                          ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                                          : rec.status === 'Terlambat'
+                                          ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                                          : 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                                      }`}
+                                    >
+                                      {actualLabel}
+                                    </span>
+                                  </td>
+                                  <td className="py-2 px-3 whitespace-nowrap">
+                                    <div className="flex flex-wrap gap-1 text-[10px] font-bold">
+                                      <span
+                                        className={`px-2 py-0.5 rounded-md ${
+                                          simLate
+                                            ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                                            : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                                        }`}
+                                      >
+                                        Masuk: {simLate ? 'Terlambat' : 'Tepat Waktu'}
+                                      </span>
+                                      <span
+                                        className={`px-2 py-0.5 rounded-md ${
+                                          simCanLeave
+                                            ? 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                                        }`}
+                                      >
+                                        {simCanLeave ? 'Boleh Pulang' : 'Belum Waktunya Pulang'}
+                                      </span>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          ) : (
           <div className="bg-white dark:bg-slate-900 rounded-3xl border-2 border-orange-200 dark:border-orange-900/60 p-6 shadow-sm space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-4">
           <div>
@@ -1291,47 +1587,6 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
               Tanggal Hari Ini: <strong>{today}</strong> • Jadwal Kerja Anda: <strong>{targetJamMasuk} - {targetJamPulang} WIB</strong>
             </p>
           </div>
-
-          {/* Time simulation tool - HANYA DITAMPILKAN UNTUK JABATAN OWNER */}
-          {isOwner && (
-            <div className="bg-slate-50 dark:bg-slate-800 p-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs flex items-center gap-2 self-start sm:self-auto">
-              <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={useSimulationTime}
-                  onChange={(e) => setUseSimulationTime(e.target.checked)}
-                  className="rounded text-orange-600"
-                />
-                <span>Simulasi Jam:</span>
-              </label>
-              {useSimulationTime && (
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setSimulatedTime('07:45:00')}
-                    className={`px-2 py-0.5 rounded text-[11px] font-bold transition-all cursor-pointer tabular-nums ${
-                      simulatedTime === '07:45:00'
-                        ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    07:45 (Tepat)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSimulatedTime('08:15:00')}
-                    className={`px-2 py-0.5 rounded text-[11px] font-bold transition-all cursor-pointer tabular-nums ${
-                      simulatedTime === '08:15:00'
-                        ? 'bg-rose-600 text-white shadow-xs'
-                        : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    08:15 (Telat)
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
         </div>
 
         {/* If user is recorded as Izin, Sakit, Off, or Libur today */}
@@ -1602,6 +1857,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
           </div>
         )}
       </div>
+          )}
 
       {/* QUICK SUMMARY COUNTERS */}
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
@@ -1907,7 +2163,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
           );
 
     const weekDateSet = new Set(weekDays.map((d) => d.dateStr));
-    const visibleEmployees = karyawanList
+    const visibleEmployees = nonOwnerKaryawanList
       .filter((k) => {
         const hasWeekRecord = absensiList.some(
           (a) => (a.karyawanId === k.id || a.karyawan_id === k.id) && weekDateSet.has(a.tanggal)
@@ -2331,7 +2587,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
           ? laporanCabangFilter
           : (currentBranchName || currentUser.cabang);
 
-        const filteredEmployees = karyawanList
+        const filteredEmployees = nonOwnerKaryawanList
           .filter((k) => {
             const empBranch = getBranchName(k.cabang_id || k.branchId || k.cabang, dataCabangList) || k.cabang || '';
             const matchCabang =
@@ -2953,7 +3209,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
                     const selTitle = selEmp
                       ? `[${selEmp.cabang}] ${selEmp.nama} (${selEmp.jabatan})`
                       : '';
-                    const filteredEmps = karyawanList.filter(
+                    const filteredEmps = nonOwnerKaryawanList.filter(
                       (k) =>
                         k.status !== 'Nonaktif' &&
                         (scheduleFilterCabang === 'Semua' ||
@@ -3502,7 +3758,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
                   onSelect={(opt) => handleSelectCabangChange(String(opt.id))}
                   options={dataCabangList.map((branch) => {
                     const branchKey = branch.branchId || branch.id;
-                    const count = karyawanList.filter(
+                    const count = nonOwnerKaryawanList.filter(
                       (k) =>
                         k.cabang === branch.nama ||
                         k.cabang_id === branchKey ||
@@ -3528,7 +3784,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
                     b.branchId === selectedCabangForGaji
                 );
                 const branchKey = targetBranch?.branchId || targetBranch?.id || selectedCabangForGaji;
-                const empsInBranch = karyawanList.filter(
+                const empsInBranch = nonOwnerKaryawanList.filter(
                   (k) =>
                     k.cabang === selectedCabangForGaji ||
                     k.cabang_id === branchKey ||
