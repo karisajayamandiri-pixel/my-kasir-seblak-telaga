@@ -34,6 +34,8 @@ export interface Karyawan {
   username: string;
   password: string;
   status: UserStatus;
+  jamMasukJadwal?: string; // Batas jam masuk tepat waktu (HH:mm, default '08:00')
+  jamPulangJadwal?: string; // Batas minimal jam absen pulang (HH:mm, default '17:00')
   createdAt?: string;
 }
 
@@ -154,6 +156,8 @@ export interface Transaksi {
   kasirNama: string;
   kasirJabatan?: string;
   kasirBertugas?: string;
+  shiftId?: string;
+  shiftKe?: number;
   items: TransaksiItem[];
   tipePesanan?: TipePesanan;
   subtotalPesanan?: number;
@@ -279,7 +283,7 @@ export interface Absensi {
   jamMasuk: string;
   jamPulang?: string;
   durasi?: string;
-  status: 'Tepat Waktu' | 'Terlambat' | 'Izin' | 'Sakit' | 'Off' | 'Libur';
+  status: 'Tepat Waktu' | 'Terlambat' | 'Tidak Absen Pulang' | 'Izin' | 'Sakit' | 'Off' | 'Libur';
   keterangan?: string;
 }
 
@@ -354,6 +358,7 @@ export interface LaporanHarian {
   crewHadir?: string[];
   crewPulangCount: number; // Jumlah crew yang pulang
   crewPulangNames: string[]; // Nama crew yang pulang
+  shiftLogs?: ShiftKasir[]; // Rincian shift kasir (Kas Laci per kasir) saat closing toko
 }
 
 export interface AuditLog {
@@ -367,6 +372,29 @@ export interface AuditLog {
   keterangan?: string; // Keterangan tambahan
 }
 
+export interface ShiftKasir {
+  id: string;
+  shiftKe: number;
+  tanggal: string; // YYYY-MM-DD
+  cabang: string;
+  kasirId: string;
+  kasirNama: string;
+  kasirJabatan?: string;
+  jamBuka: string; // HH:mm
+  jamTutup?: string; // HH:mm
+  modalAwal: number;
+  cashFisikAkhir?: number;
+  expectedCash?: number;
+  selisihCash?: number;
+  totalOmzet?: number;
+  totalCash?: number;
+  totalQris?: number;
+  totalTransaksi?: number;
+  totalPengeluaranAcc?: number;
+  catatan?: string;
+  status: 'Buka' | 'Tutup';
+}
+
 export interface TokoState {
   status: 'Buka' | 'Tutup' | 'Libur' | 'Belum Buka';
   jamBuka?: string;
@@ -376,6 +404,9 @@ export interface TokoState {
   terakhirUpdate?: string;
   terakhirTutupTanggal?: string; // YYYY-MM-DD tanggal penutupan toko
   sudahTutupHariIni?: boolean; // True jika sudah pernah tutup hari ini (tidak bisa buka lagi)
+  shiftStatus?: 'Buka' | 'Tutup';
+  activeShift?: ShiftKasir | null;
+  shiftHistory?: ShiftKasir[];
 }
 
 export type AllTokoState = Record<string, TokoState>;
@@ -394,6 +425,8 @@ export interface DataCabang {
   noRekening?: string; // Nomor Rekening Bank / No E-Wallet
   atasNama?: string; // Nama Pemilik Rekening / Akun
   deliveryEnabled?: boolean; // Aktif/nonaktif layanan Delivery Order di cabang ini (default true)
+  jamBuka?: string; // Jam buka operasional cabang (HH:mm, default '08:00')
+  jamTutup?: string; // Jam tutup operasional cabang (HH:mm, default '20:00')
 }
 
 export type ActiveTab =
@@ -464,6 +497,7 @@ export interface SlipGajiData {
   izinCount: number;
   sakitCount: number;
   liburCount: number;
+  tidakPulangCount?: number;
   gajiPokokHarian: number;
   uangMakanHarian: number;
   dendaTelat: number;

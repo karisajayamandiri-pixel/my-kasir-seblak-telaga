@@ -152,7 +152,7 @@ export function buildDynamicManifestPayload(settings: ManifestSettingsDoc) {
     start_url: '/',
     scope: '/',
     display: 'standalone',
-    orientation: 'portrait',
+    orientation: 'any',
     background_color: settings.themeColor,
     theme_color: settings.themeColor,
     lang: 'id',

@@ -18,6 +18,8 @@
         "noRekening": { "type": "string" },
         "atasNama": { "type": "string" },
         "deliveryEnabled": { "type": "boolean", "description": "Mengaktifkan atau menonaktifkan layanan Delivery Order pada cabang ini" },
+        "jamBuka": { "type": "string", "description": "Jam buka operasional cabang (HH:mm)" },
+        "jamTutup": { "type": "string", "description": "Jam tutup operasional cabang (HH:mm)" },
         "updatedAt": { "type": "string" }
       },
       "required": ["id", "nama", "status"]
@@ -37,6 +39,8 @@
         "noRekening": { "type": "string" },
         "atasNama": { "type": "string" },
         "deliveryEnabled": { "type": "boolean", "description": "Mengaktifkan atau menonaktifkan layanan Delivery Order pada cabang ini" },
+        "jamBuka": { "type": "string", "description": "Jam buka operasional cabang (HH:mm)" },
+        "jamTutup": { "type": "string", "description": "Jam tutup operasional cabang (HH:mm)" },
         "updatedAt": { "type": "string" }
       },
       "required": ["id", "nama", "status"]
@@ -79,6 +83,8 @@
         "username": { "type": "string" },
         "password": { "type": "string" },
         "status": { "type": "string", "enum": ["Aktif", "Nonaktif"] },
+        "jamMasukJadwal": { "type": "string", "description": "Batas jam masuk tepat waktu karyawan (HH:mm)" },
+        "jamPulangJadwal": { "type": "string", "description": "Batas jam absen pulang karyawan (HH:mm)" },
         "createdAt": { "type": "string" },
         "updatedAt": { "type": "string" }
       },
@@ -113,7 +119,10 @@
         "modalAwal": { "type": "number" },
         "terakhirUpdate": { "type": "string" },
         "terakhirTutupTanggal": { "type": "string" },
-        "sudahTutupHariIni": { "type": "boolean" }
+        "sudahTutupHariIni": { "type": "boolean" },
+        "shiftStatus": { "type": "string", "enum": ["Buka", "Tutup"] },
+        "activeShift": { "type": "object", "description": "Data shift kasir yang sedang aktif/buka" },
+        "shiftHistory": { "type": "array", "description": "Riwayat shift kasir pada operasional hari ini" }
       },
       "required": ["status"]
     },
@@ -140,6 +149,8 @@
         "jam": { "type": "string" },
         "kasirId": { "type": "string" },
         "kasirNama": { "type": "string" },
+        "shiftId": { "type": "string" },
+        "shiftKe": { "type": "number" },
         "tipePesanan": { "type": "string" },
         "pelangganNama": { "type": "string" },
         "pelangganTelepon": { "type": "string" },
@@ -233,9 +244,13 @@
         "id": { "type": "string" },
         "tanggal": { "type": "string" },
         "cabang": { "type": "string" },
+        "kasirNama": { "type": "string" },
+        "kasirBertugas": { "type": "string" },
         "totalOmzet": { "type": "number" },
+        "cashLaci": { "type": "number" },
         "setoran": { "type": "number" },
-        "statusToko": { "type": "string" }
+        "statusToko": { "type": "string" },
+        "shiftLogs": { "type": "array", "description": "Rincian kas laci & omzet per shift kasir" }
       },
       "required": ["id", "tanggal", "cabang"]
     },

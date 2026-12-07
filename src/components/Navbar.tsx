@@ -84,12 +84,12 @@ export const Navbar: React.FC<NavbarProps> = ({
   // Role-based NavItems builder
   let visibleNavItems: { id: ActiveTab; label: string; badge?: number }[] = [];
 
-  // Jabatan Kitchen & Crew Store: Muncul Menu Pesanan serta Absensi
+  // Jabatan Kitchen & Crew Store: Muncul Pesanan serta Absensi
   if (isKitchen || isCrewStore) {
     visibleNavItems = [
       {
         id: 'pesanan',
-        label: 'Menu Pesanan',
+        label: 'Pesanan',
         badge: activeOrdersCount > 0 ? activeOrdersCount : undefined,
       },
       { id: 'absensi', label: 'Absensi' },
@@ -116,7 +116,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       { id: 'pos', label: 'POS Kasir', branchOnly: !isSupervisorArea },
       {
         id: 'pesanan',
-        label: 'Menu Pesanan',
+        label: 'Pesanan',
         badge: activeOrdersCount > 0 ? activeOrdersCount : undefined,
       },
       { id: 'katalog', label: 'Katalog Menu' },

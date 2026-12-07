@@ -17,8 +17,9 @@ import {
   DataCabang,
   AppSettings,
 } from '../types';
-import { formatRupiah } from '../utils/storage';
+import { formatRupiah, getTodayStr } from '../utils/storage';
 import { getBranchName } from '../utils/branchHelper';
+import { getEffectiveAbsensiStatus } from '../utils/operationalHelper';
 import {
   DEFAULT_BUSINESS_NAME,
   DEFAULT_TAGLINE,
@@ -1164,7 +1165,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                     REKAPITULASI ABSENSI KARYAWAN {brandName.toUpperCase()}
                   </h1>
                   <p className="text-[11px] text-slate-600">
-                    Laporan Presensi Kehadiran & Kedisiplinan Jam Masuk (Batas Waktu: 08:00 WIB)
+                    Laporan Presensi Kehadiran &amp; Kedisiplinan (Berdasarkan Jadwal Masuk &amp; Pulang Karyawan)
                   </p>
                 </div>
                 <div className="text-right text-[10px] text-slate-500">
@@ -1192,6 +1193,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                   {(Array.isArray(data) ? data : []).map((a: Absensi, i: number) => {
                     const displayJabatan = a.jabatan || 'KASIR';
                     const displayKasir = a.kasirBertugas || a.nama;
+                    const effectiveStatus = getEffectiveAbsensiStatus(a, getTodayStr());
 
                     return (
                       <tr key={i} className="border-b border-slate-300">
@@ -1205,10 +1207,12 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                         <td className="border border-black p-2 whitespace-nowrap">{a.jamPulang || '-'}</td>
                         <td className="border border-black p-2 whitespace-nowrap">{a.durasi || '-'}</td>
                         <td className="border border-black p-2 text-center font-bold">
-                          {a.status}
+                          {effectiveStatus}
                         </td>
                         <td className="border border-black p-2 text-[10px] text-slate-600">
-                          {a.keterangan || '-'}
+                          {effectiveStatus === 'Tidak Absen Pulang' && !(a.keterangan || '').toLowerCase().includes('tidak absen pulang')
+                            ? `${a.keterangan ? `${a.keterangan} • ` : ''}Tidak melakukan absen pulang`
+                            : (a.keterangan || '-')}
                         </td>
                       </tr>
                     );
@@ -1337,10 +1341,22 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                   <span>SETORAN AKHIR:</span>
                   <span>{formatRupiah(Number(data?.laporan?.setoran) || 0)}</span>
                 </div>
-                <div className="flex justify-between text-[11px]">
-                  <span>Fisik Kas di Laci:</span>
-                  <span className="font-bold">{formatRupiah(Number(data?.laporan?.cashLaci) || 0)}</span>
-                </div>
+                {Array.isArray(data?.laporan?.shiftLogs) && data.laporan.shiftLogs.length > 0 ? (
+                  <div className="space-y-1 border-t border-dashed border-slate-300 pt-1">
+                    <div className="text-[10px] font-bold">Fisik Kas Laci (Per Kasir Shift):</div>
+                    {data.laporan.shiftLogs.map((sh: any) => (
+                      <div key={sh.id} className="flex justify-between text-[10px] pl-1">
+                        <span>Shift #{sh.shiftKe} {sh.kasirNama}:</span>
+                        <span className="font-bold">{formatRupiah(Number(sh.cashFisikAkhir) || 0)}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="flex justify-between text-[11px]">
+                    <span>Fisik Kas di Laci ({data?.laporan?.kasirNama || 'Kasir'}):</span>
+                    <span className="font-bold">{formatRupiah(Number(data?.laporan?.cashLaci) || 0)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-[11px]">
                   <span>Crew Hadir & Pulang:</span>
                   <span className="font-bold">{Number(data?.laporan?.crewPulangCount) || 0} Orang</span>
@@ -1693,7 +1709,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                         <div>
                           <div className="font-bold">Denda Keterlambatan</div>
                           <div className="text-[9px] text-slate-500">
-                            {Number(data.telatCount) || 0}x telat (&gt;08:00) x {formatRupiah(Number(data.dendaTelat) || 0)}
+                            {Number(data.telatCount) || 0}x telat x {formatRupiah(Number(data.dendaTelat) || 0)}
                           </div>
                         </div>
                         <div className="font-black text-rose-700">

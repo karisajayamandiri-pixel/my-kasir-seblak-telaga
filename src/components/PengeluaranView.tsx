@@ -20,6 +20,9 @@ import {
   StatusPengeluaran,
   AuditLog,
   DataCabang,
+  Absensi,
+  AllTokoState,
+  ActiveTab,
 } from '../types';
 import {
   formatRupiah,
@@ -28,6 +31,8 @@ import {
   formatWaPhone,
 } from '../utils/storage';
 import { getBranchName, getStoreBranchNames, isPusatBranch } from '../utils/branchHelper';
+import { evaluateBranchOperationalReadiness } from '../utils/operationalHelper';
+import { BranchOperationalGate } from './BranchOperationalGate';
 import { BottomSheetPicker, BottomSheetPickerTrigger } from './BottomSheetPicker';
 
 interface PengeluaranViewProps {
@@ -46,6 +51,9 @@ interface PengeluaranViewProps {
   ) => void;
   ownerPhone?: string;
   dataCabangList?: DataCabang[];
+  tokoState?: AllTokoState;
+  absensiList?: Absensi[];
+  onNavigateToTab?: (tab: ActiveTab) => void;
 }
 
 export const PengeluaranView: React.FC<PengeluaranViewProps> = ({
@@ -56,7 +64,17 @@ export const PengeluaranView: React.FC<PengeluaranViewProps> = ({
   onAddAuditLog,
   ownerPhone = '081234567890',
   dataCabangList = [],
+  tokoState,
+  absensiList = [],
+  onNavigateToTab,
 }) => {
+  const operationalReadiness = evaluateBranchOperationalReadiness({
+    currentUser,
+    absensiList,
+    tokoState,
+    dataCabangList,
+    requireOwnShift: false,
+  });
   const isPusat = isPusatBranch(currentUser.cabang, dataCabangList);
   const isOwnerOrAdmin =
     ['OWNER', 'ADMIN DC PUSAT', 'ADMIN'].includes((currentUser.jabatan || '').trim().toUpperCase()) ||
@@ -225,7 +243,16 @@ export const PengeluaranView: React.FC<PengeluaranViewProps> = ({
         </div>
       </div>
 
-      {/* Stats Summary for Owner / DC Pusat */}
+      {!operationalReadiness.isReady ? (
+        <BranchOperationalGate
+          menuLabel="Pengeluaran Toko"
+          currentUser={currentUser}
+          readiness={operationalReadiness}
+          onNavigateToTab={onNavigateToTab}
+        />
+      ) : (
+        <>
+          {/* Stats Summary for Owner / DC Pusat */}
       {isOwnerOrAdmin && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex items-center justify-between">
@@ -666,6 +693,8 @@ export const PengeluaranView: React.FC<PengeluaranViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

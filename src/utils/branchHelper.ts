@@ -1,4 +1,4 @@
-import { AllTokoState, DataCabang, TokoState } from '../types';
+import { AllTokoState, DataCabang, ShiftKasir, TokoState } from '../types';
 
 /**
  * Helper to dynamically resolve branch name from Firestore branches collection based on branchId.
@@ -122,6 +122,49 @@ export function getEffectiveTokoStatus(
     return 'Tutup';
   }
   return state.status || 'Belum Buka';
+}
+
+/**
+ * Returns the active open cashier shift for a branch state (when store is not closed).
+ */
+export function getActiveShiftForBranch(
+  state: TokoState | undefined,
+  todayStr: string
+): ShiftKasir | null {
+  if (!state) return null;
+  const effStatus = getEffectiveTokoStatus(state, todayStr);
+  if (effStatus !== 'Buka') return null;
+  if (state.activeShift && state.activeShift.status === 'Buka') {
+    return state.activeShift;
+  }
+  return null;
+}
+
+/**
+ * Checks if a branch currently has an open cashier shift that blocks store closing.
+ */
+export function isShiftOpenForBranch(
+  state: TokoState | undefined,
+  todayStr: string
+): boolean {
+  if (!state) return false;
+  const effStatus = getEffectiveTokoStatus(state, todayStr);
+  if (effStatus !== 'Buka') return false;
+  return (
+    state.shiftStatus === 'Buka' ||
+    Boolean(state.activeShift && state.activeShift.status === 'Buka')
+  );
+}
+
+/**
+ * Returns recorded shift history entries matching a specific operational date.
+ */
+export function getShiftHistoryForDate(
+  state: TokoState | undefined,
+  dateStr: string
+): ShiftKasir[] {
+  if (!state || !Array.isArray(state.shiftHistory)) return [];
+  return state.shiftHistory.filter((s) => s && s.tanggal === dateStr);
 }
 
 /**

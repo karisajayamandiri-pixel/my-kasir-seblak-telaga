@@ -12,6 +12,7 @@ import {
   CreditCard,
   Wallet,
   Truck,
+  Clock,
 } from 'lucide-react';
 import { DataCabang, AppSettings } from '../types';
 import { DEFAULT_BUSINESS_NAME } from '../utils/theme';
@@ -46,6 +47,8 @@ export const DataCabangView: React.FC<DataCabangViewProps> = ({
   const [noRekening, setNoRekening] = useState('');
   const [atasNama, setAtasNama] = useState('');
   const [deliveryEnabled, setDeliveryEnabled] = useState<boolean>(true);
+  const [jamBuka, setJamBuka] = useState<string>('08:00');
+  const [jamTutup, setJamTutup] = useState<string>('20:00');
   const [showPickerStatus, setShowPickerStatus] = useState<boolean>(false);
   const [pendingDeleteCabang, setPendingDeleteCabang] = useState<DataCabang | null>(null);
 
@@ -59,6 +62,8 @@ export const DataCabangView: React.FC<DataCabangViewProps> = ({
     setNoRekening('');
     setAtasNama('');
     setDeliveryEnabled(true);
+    setJamBuka('08:00');
+    setJamTutup('20:00');
     setShowModal(true);
   };
 
@@ -72,12 +77,17 @@ export const DataCabangView: React.FC<DataCabangViewProps> = ({
     setNoRekening(cbg.noRekening || '');
     setAtasNama(cbg.atasNama || '');
     setDeliveryEnabled(cbg.deliveryEnabled !== false);
+    setJamBuka(cbg.jamBuka || '08:00');
+    setJamTutup(cbg.jamTutup || '20:00');
     setShowModal(true);
   };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!nama.trim()) return;
+
+    const cleanJamBuka = (jamBuka || '08:00').slice(0, 5);
+    const cleanJamTutup = (jamTutup || '20:00').slice(0, 5);
 
     if (editingCabang) {
       const branchId = editingCabang.branchId || editingCabang.id;
@@ -94,6 +104,8 @@ export const DataCabangView: React.FC<DataCabangViewProps> = ({
         noRekening: noRekening.trim(),
         atasNama: atasNama.trim(),
         deliveryEnabled,
+        jamBuka: cleanJamBuka,
+        jamTutup: cleanJamTutup,
       });
     } else {
       const branchId = 'cbg-' + Date.now();
@@ -109,6 +121,8 @@ export const DataCabangView: React.FC<DataCabangViewProps> = ({
         noRekening: noRekening.trim(),
         atasNama: atasNama.trim(),
         deliveryEnabled,
+        jamBuka: cleanJamBuka,
+        jamTutup: cleanJamTutup,
       };
       onAddCabang(newCabang);
     }
@@ -266,6 +280,21 @@ export const DataCabangView: React.FC<DataCabangViewProps> = ({
                     </div>
                   )}
                 </div>
+
+                {/* Jam Operasional Toko Cabang */}
+                {!cbg.isPusat && (
+                  <div className="flex items-center justify-between p-2.5 rounded-xl border border-amber-200/80 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/30 mt-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                      <span className="font-bold text-[11px] text-slate-700 dark:text-slate-200">
+                        Jam Operasional
+                      </span>
+                    </div>
+                    <span className="font-black text-[11px] text-amber-800 dark:text-amber-300 tabular-nums">
+                      {cbg.jamBuka || '08:00'} - {cbg.jamTutup || '20:00'} WIB
+                    </span>
+                  </div>
+                )}
 
                 {/* Delivery Order Activation Toggle */}
                 {!cbg.isPusat && (
@@ -462,6 +491,45 @@ export const DataCabangView: React.FC<DataCabangViewProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* Jam Operasional Toko Cabang */}
+              {!editingCabang?.isPusat && (
+                <div className="p-3.5 bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-2xl space-y-2.5">
+                  <span className="font-bold text-amber-900 dark:text-amber-300 flex items-center gap-1.5 text-xs">
+                    <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                    <span>Jam Buka &amp; Tutup Operasional Cabang</span>
+                  </span>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                        Jam Buka Toko
+                      </label>
+                      <input
+                        type="time"
+                        required
+                        value={jamBuka}
+                        onChange={(e) => setJamBuka(e.target.value)}
+                        className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 rounded-xl font-black tabular-nums text-slate-800 dark:text-slate-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                        Jam Tutup Toko
+                      </label>
+                      <input
+                        type="time"
+                        required
+                        value={jamTutup}
+                        onChange={(e) => setJamTutup(e.target.value)}
+                        className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 rounded-xl font-black tabular-nums text-slate-800 dark:text-slate-100"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[10px] text-amber-800/90 dark:text-amber-300/90">
+                    Cabang belum bisa klik Buka Toko sebelum jam buka, dan belum bisa klik Tutup Toko sebelum melewati jam tutup.
+                  </p>
+                </div>
+              )}
 
               {/* Toggle Delivery Order Cabang */}
               {!editingCabang?.isPusat && (

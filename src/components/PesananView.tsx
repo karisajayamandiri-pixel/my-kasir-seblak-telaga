@@ -45,9 +45,14 @@ import {
   StokCabangMap,
   TransaksiItem,
   LEVEL_PEDAS_OPTIONS,
+  Absensi,
+  AllTokoState,
+  ActiveTab,
 } from '../types';
 import { formatRupiah } from '../utils/storage';
 import { getBranchName, getStoreBranches } from '../utils/branchHelper';
+import { evaluateBranchOperationalReadiness } from '../utils/operationalHelper';
+import { BranchOperationalGate } from './BranchOperationalGate';
 import { PrintDocumentType } from './PrintModal';
 import { BottomSheetPicker, BottomSheetPickerTrigger } from './BottomSheetPicker';
 
@@ -90,6 +95,9 @@ interface PesananViewProps {
     }
   ) => { oldTrx: Transaksi; newTrx: Transaksi; selisih: number } | null | void;
   dataCabangList?: DataCabang[];
+  tokoState?: AllTokoState;
+  absensiList?: Absensi[];
+  onNavigateToTab?: (tab: ActiveTab) => void;
   onOpenPrintModal: (type: PrintDocumentType, data: any) => void;
   onNavigateToPos?: () => void;
 }
@@ -152,12 +160,22 @@ export const PesananView: React.FC<PesananViewProps> = ({
   onEditPesananBelumBayar,
   onVoidPesananLunas,
   dataCabangList = [],
+  tokoState,
+  absensiList = [],
+  onNavigateToTab,
   onOpenPrintModal,
   onNavigateToPos,
 }) => {
   const roleNorm = (currentUser.jabatan || '').trim().toLowerCase();
   const isPusatBranch = (currentUser.cabang || '').trim().toUpperCase() === 'DC PUSAT';
   const currentBranchName = getBranchName(currentUser.cabang, dataCabangList);
+  const operationalReadiness = evaluateBranchOperationalReadiness({
+    currentUser,
+    absensiList,
+    tokoState,
+    dataCabangList,
+    requireOwnShift: false,
+  });
   const isDcPusatOrOwner =
     isPusatBranch ||
     currentBranchName.trim().toUpperCase() === 'DC PUSAT' ||
@@ -804,7 +822,7 @@ export const PesananView: React.FC<PesananViewProps> = ({
             </div>
             <div>
               <h2 className="text-xl font-black text-slate-800 dark:text-slate-100">
-                Menu Pesanan
+                Pesanan
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Alur 5 Status: MENUNGGU -&gt; DIPROSES -&gt; SIAP ANTAR -&gt; BELUM BAYAR (Dine In) -&gt; LUNAS
@@ -815,7 +833,7 @@ export const PesananView: React.FC<PesananViewProps> = ({
 
         {/* Action: Open POS */}
         <div className="flex items-center gap-2">
-          {onNavigateToPos && (
+          {onNavigateToPos && operationalReadiness.isReady && (
             <button
               type="button"
               onClick={onNavigateToPos}
@@ -828,7 +846,16 @@ export const PesananView: React.FC<PesananViewProps> = ({
         </div>
       </div>
 
-      {/* Interactive Filter Tabs */}
+      {!operationalReadiness.isReady ? (
+        <BranchOperationalGate
+          menuLabel="Pesanan"
+          currentUser={currentUser}
+          readiness={operationalReadiness}
+          onNavigateToTab={onNavigateToTab}
+        />
+      ) : (
+        <>
+          {/* Interactive Filter Tabs */}
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
         {/* SEMUA AKTIF */}
         <button
@@ -3147,6 +3174,8 @@ export const PesananView: React.FC<PesananViewProps> = ({
             </button>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

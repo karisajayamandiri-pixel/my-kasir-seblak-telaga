@@ -6,9 +6,11 @@ import {
   Clock,
   ShieldCheck,
 } from 'lucide-react';
-import { Karyawan, SuratJalan, StokCabangMap, DataCabang } from '../types';
+import { Karyawan, SuratJalan, StokCabangMap, DataCabang, Absensi, AllTokoState, ActiveTab } from '../types';
 import { formatRupiah } from '../utils/storage';
 import { getBranchName } from '../utils/branchHelper';
+import { evaluateBranchOperationalReadiness } from '../utils/operationalHelper';
+import { BranchOperationalGate } from './BranchOperationalGate';
 
 interface TerimaBarangViewProps {
   currentUser: Karyawan;
@@ -22,13 +24,26 @@ interface TerimaBarangViewProps {
     catatan?: string
   ) => void;
   dataCabangList?: DataCabang[];
+  tokoState?: AllTokoState;
+  absensiList?: Absensi[];
+  onNavigateToTab?: (tab: ActiveTab) => void;
 }
 
 export const TerimaBarangView: React.FC<TerimaBarangViewProps> = ({
   currentUser,
   suratJalanList,
   dataCabangList = [],
+  tokoState,
+  absensiList = [],
+  onNavigateToTab,
 }) => {
+  const operationalReadiness = evaluateBranchOperationalReadiness({
+    currentUser,
+    absensiList,
+    tokoState,
+    dataCabangList,
+    requireOwnShift: false,
+  });
   const currentBranchName = getBranchName(currentUser.cabang, dataCabangList) || currentUser.cabang;
 
   const isForCurrentBranch = (cabangTujuan?: string) => {
@@ -76,7 +91,16 @@ export const TerimaBarangView: React.FC<TerimaBarangViewProps> = ({
         )}
       </div>
 
-      {/* Info Callout: SOP Cabang */}
+      {!operationalReadiness.isReady ? (
+        <BranchOperationalGate
+          menuLabel="Terima Barang"
+          currentUser={currentUser}
+          readiness={operationalReadiness}
+          onNavigateToTab={onNavigateToTab}
+        />
+      ) : (
+        <>
+          {/* Info Callout: SOP Cabang */}
       <div className="p-4 bg-blue-50 dark:bg-blue-950/40 border-2 border-blue-200 dark:border-blue-800/80 rounded-2xl flex items-start gap-3 text-xs text-blue-900 dark:text-blue-200">
         <ShieldCheck className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
         <div className="space-y-1">
@@ -250,6 +274,8 @@ export const TerimaBarangView: React.FC<TerimaBarangViewProps> = ({
           </div>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 };

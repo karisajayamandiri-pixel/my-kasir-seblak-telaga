@@ -11,6 +11,7 @@ import {
   MapPin,
   AlertTriangle,
   CheckCircle2,
+  Clock,
 } from 'lucide-react';
 import { Karyawan, Cabang, Jabatan, UserStatus, DataCabang } from '../types';
 import { getBranchName } from '../utils/branchHelper';
@@ -55,6 +56,8 @@ export const KaryawanView: React.FC<KaryawanViewProps> = ({
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [status, setStatus] = useState<UserStatus>('Aktif');
+  const [jamMasukJadwal, setJamMasukJadwal] = useState<string>('08:00');
+  const [jamPulangJadwal, setJamPulangJadwal] = useState<string>('17:00');
 
   // Pindah Cabang modal state
   const [pindahTarget, setPindahTarget] = useState<Karyawan | null>(null);
@@ -89,6 +92,8 @@ export const KaryawanView: React.FC<KaryawanViewProps> = ({
     setUsername('');
     setPassword('123');
     setStatus('Aktif');
+    setJamMasukJadwal('08:00');
+    setJamPulangJadwal('17:00');
     setShowModal(true);
   };
 
@@ -121,6 +126,8 @@ export const KaryawanView: React.FC<KaryawanViewProps> = ({
     setUsername(k.username || '');
     setPassword(k.password || '');
     setStatus(k.status);
+    setJamMasukJadwal(k.jamMasukJadwal || '08:00');
+    setJamPulangJadwal(k.jamPulangJadwal || '17:00');
     setShowModal(true);
   };
 
@@ -172,6 +179,9 @@ export const KaryawanView: React.FC<KaryawanViewProps> = ({
       return;
     }
 
+    const cleanJamMasuk = (jamMasukJadwal || '08:00').slice(0, 5);
+    const cleanJamPulang = (jamPulangJadwal || '17:00').slice(0, 5);
+
     if (editingKaryawan) {
       onUpdateKaryawan({
         ...editingKaryawan,
@@ -184,6 +194,8 @@ export const KaryawanView: React.FC<KaryawanViewProps> = ({
         username: username.trim().toLowerCase(),
         password: password.trim(),
         status,
+        jamMasukJadwal: cleanJamMasuk,
+        jamPulangJadwal: cleanJamPulang,
       });
       setKaryawanNotice(`Data karyawan ${nama.trim()} berhasil diperbarui.`);
     } else {
@@ -198,6 +210,8 @@ export const KaryawanView: React.FC<KaryawanViewProps> = ({
         username: username.trim().toLowerCase(),
         password: password.trim(),
         status,
+        jamMasukJadwal: cleanJamMasuk,
+        jamPulangJadwal: cleanJamPulang,
         createdAt: new Date().toISOString().split('T')[0],
       };
       onAddKaryawan(newK);
@@ -340,6 +354,7 @@ export const KaryawanView: React.FC<KaryawanViewProps> = ({
                 <th className="py-3 px-3">Kontak & Alamat</th>
                 <th className="py-3 px-3">Cabang Tugas</th>
                 <th className="py-3 px-3">Jabatan</th>
+                <th className="py-3 px-3">Jadwal Kerja</th>
                 <th className="py-3 px-3">Username & Password</th>
                 <th className="py-3 px-3 text-center">Status</th>
                 <th className="py-3 px-3 text-center">Aksi</th>
@@ -392,6 +407,12 @@ export const KaryawanView: React.FC<KaryawanViewProps> = ({
                       }`}
                     >
                       {k.jabatan}
+                    </span>
+                  </td>
+                  <td className="py-3 px-3 whitespace-nowrap tabular-nums">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[11px] font-bold">
+                      <Clock className="w-3 h-3 shrink-0" />
+                      <span>{k.jamMasukJadwal || '08:00'} - {k.jamPulangJadwal || '17:00'}</span>
                     </span>
                   </td>
                   <td className="py-3 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">
@@ -589,9 +610,9 @@ export const KaryawanView: React.FC<KaryawanViewProps> = ({
                     ]}
                   />
                   <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
-                    {jabatan === 'Kitchen' && 'Hak Akses: Absensi & Menu Pesanan'}
-                    {jabatan === 'Crew Store' && 'Hak Akses: Absensi & Menu Pesanan'}
-                    {jabatan === 'Cashier' && 'Hak Akses: POS Kasir, Menu Pesanan, Laporan, Absensi'}
+                    {jabatan === 'Kitchen' && 'Hak Akses: Absensi & Pesanan'}
+                    {jabatan === 'Crew Store' && 'Hak Akses: Absensi & Pesanan'}
+                    {jabatan === 'Cashier' && 'Hak Akses: POS Kasir, Pesanan, Laporan, Absensi'}
                     {jabatan === 'Driver' && 'Hak Akses: Absensi & Pengiriman Barang'}
                     {jabatan === 'Kepala Toko' && 'Hak Akses: Operasional Penuh Cabang'}
                     {jabatan === 'Supervisor Area' && 'Hak Akses: Monitoring Seluruh Cabang'}
@@ -617,6 +638,43 @@ export const KaryawanView: React.FC<KaryawanViewProps> = ({
                     ]}
                   />
                 </div>
+              </div>
+
+              {/* Jadwal Jam Masuk & Jam Pulang Karyawan */}
+              <div className="p-3 bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-xl space-y-2">
+                <span className="font-bold text-blue-900 dark:text-blue-200 flex items-center gap-1.5 text-[11px]">
+                  <Clock className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                  <span>Pengaturan Jam Kerja Karyawan (Masuk &amp; Pulang)</span>
+                </span>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                      Batas Jam Masuk
+                    </label>
+                    <input
+                      type="time"
+                      required
+                      value={jamMasukJadwal}
+                      onChange={(e) => setJamMasukJadwal(e.target.value)}
+                      className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-lg font-black tabular-nums text-slate-800 dark:text-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                      Jam Pulang
+                    </label>
+                    <input
+                      type="time"
+                      required
+                      value={jamPulangJadwal}
+                      onChange={(e) => setJamPulangJadwal(e.target.value)}
+                      className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-lg font-black tabular-nums text-slate-800 dark:text-slate-100"
+                    />
+                  </div>
+                </div>
+                <p className="text-[10px] text-blue-800/90 dark:text-blue-300/90">
+                  Absen masuk melewati batas jam otomatis tercatat <strong>Terlambat</strong>. Tombol Absen Pulang aktif mulai jam pulang.
+                </p>
               </div>
 
               <div className="p-3 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl space-y-2">

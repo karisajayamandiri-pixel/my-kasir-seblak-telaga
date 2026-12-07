@@ -16,6 +16,9 @@ import {
   PermintaanBarang,
   PermintaanBarangItem,
   DataCabang,
+  Absensi,
+  AllTokoState,
+  ActiveTab,
 } from '../types';
 import {
   getTodayStr,
@@ -23,6 +26,8 @@ import {
   generatePermintaanNo,
 } from '../utils/storage';
 import { getBranchName, isPusatBranch } from '../utils/branchHelper';
+import { evaluateBranchOperationalReadiness } from '../utils/operationalHelper';
+import { BranchOperationalGate } from './BranchOperationalGate';
 import { BottomSheetPicker, BottomSheetPickerTrigger } from './BottomSheetPicker';
 
 interface StokCabangViewProps {
@@ -31,6 +36,9 @@ interface StokCabangViewProps {
   stokCabang: StokCabangMap;
   permintaanList: PermintaanBarang[];
   dataCabangList?: DataCabang[];
+  tokoState?: AllTokoState;
+  absensiList?: Absensi[];
+  onNavigateToTab?: (tab: ActiveTab) => void;
   onAddPermintaan: (permintaan: PermintaanBarang) => void;
 }
 
@@ -40,8 +48,18 @@ export const StokCabangView: React.FC<StokCabangViewProps> = ({
   stokCabang,
   permintaanList,
   dataCabangList = [],
+  tokoState,
+  absensiList = [],
+  onNavigateToTab,
   onAddPermintaan,
 }) => {
+  const operationalReadiness = evaluateBranchOperationalReadiness({
+    currentUser,
+    absensiList,
+    tokoState,
+    dataCabangList,
+    requireOwnShift: false,
+  });
   const jabatanUpper = (currentUser.jabatan || '').trim().toUpperCase();
   const isRoving =
     ['SUPERVISOR AREA', 'OWNER', 'ADMIN DC PUSAT', 'ADMIN'].includes(jabatanUpper) ||
@@ -209,8 +227,8 @@ export const StokCabangView: React.FC<StokCabangViewProps> = ({
 
           <button
             onClick={openMintaModal}
-            disabled={!activeBranch}
-            className="px-4 py-2 brand-gradient hover:brightness-110 disabled:opacity-50 text-white font-bold rounded-xl text-xs flex items-center gap-2 shadow-sm transition cursor-pointer self-start md:self-auto"
+            disabled={!activeBranch || !operationalReadiness.isReady}
+            className="px-4 py-2 brand-gradient hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-xl text-xs flex items-center gap-2 shadow-sm transition cursor-pointer self-start md:self-auto"
           >
             <Send className="w-4 h-4" />
             <span>Kirim Permintaan ke DC</span>
@@ -218,7 +236,16 @@ export const StokCabangView: React.FC<StokCabangViewProps> = ({
         </div>
       </div>
 
-      {/* Tabs */}
+      {!operationalReadiness.isReady ? (
+        <BranchOperationalGate
+          menuLabel="Permintaan & Stok Cabang"
+          currentUser={currentUser}
+          readiness={operationalReadiness}
+          onNavigateToTab={onNavigateToTab}
+        />
+      ) : (
+        <>
+          {/* Tabs */}
       <div className="flex gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 overflow-x-auto">
         <button
           onClick={() => setActiveTab('stok')}
@@ -615,6 +642,8 @@ export const StokCabangView: React.FC<StokCabangViewProps> = ({
             </form>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

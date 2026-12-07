@@ -32,6 +32,7 @@ import {
   getStoreBranchNames,
   getTokoStateForBranch,
   getEffectiveTokoStatus,
+  getActiveShiftForBranch,
 } from '../utils/branchHelper';
 import { DEFAULT_BUSINESS_NAME, DEFAULT_LOGO_URL } from '../utils/theme';
 
@@ -102,13 +103,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     : undefined;
   const effectiveBranchStatus = getEffectiveTokoStatus(currentBranchState, today);
 
-  // Kasir today attendance (supports karyawanId & karyawan_id, prefers clock-in records)
+  const activeBranchShift = getActiveShiftForBranch(currentBranchState, today);
+
+  // Kasir today attendance (supports karyawanId & karyawan_id, prefers active clock-in records)
   const todayAbsenMatches = absensiList.filter(
     (a) => (a.karyawanId === currentUser.id || a.karyawan_id === currentUser.id) && a.tanggal === today
   );
-  const userTodayAbsen =
-    todayAbsenMatches.find((a) => a.status === 'Tepat Waktu' || a.status === 'Terlambat') ||
-    todayAbsenMatches[0];
+  const workAbsenMatches = todayAbsenMatches.filter(
+    (a) => a.status === 'Tepat Waktu' || a.status === 'Terlambat'
+  );
+  const activeWorkAbsen = workAbsenMatches.find((a) => !a.jamPulang || a.jamPulang === '-');
+  const userTodayAbsen = activeWorkAbsen || workAbsenMatches[0] || todayAbsenMatches[0];
+  const isUserClockedOutToday = workAbsenMatches.length > 0 && !activeWorkAbsen;
 
   const branchKeys: string[] = getStoreBranchNames(dataCabangList);
 
@@ -335,6 +341,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {branchKeys.map((cabang) => {
               const state = getTokoStateForBranch(tokoState, cabang, dataCabangList) || { status: 'Belum Buka' as const };
               const effStatus = getEffectiveTokoStatus(state, today);
+              const branchActiveShift = getActiveShiftForBranch(state, today);
               const branchTrx = todayTransactions.filter(
                 (t) => getBranchName(t.cabang, dataCabangList) === cabang
               );
@@ -361,14 +368,36 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         {cabang}
                       </h4>
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        Kasir: <span className="font-semibold">{effStatus === 'Belum Buka' ? 'Belum Ditugaskan' : (state.kasirNama || 'Belum Ditugaskan')}</span>
+                        Kasir:{' '}
+                        <span className="font-semibold">
+                          {effStatus === 'Belum Buka'
+                            ? 'Belum Ditugaskan'
+                            : branchActiveShift
+                            ? `${branchActiveShift.kasirNama} (Shift #${branchActiveShift.shiftKe})`
+                            : effStatus === 'Buka'
+                            ? 'Menunggu Buka Shift'
+                            : state.kasirNama || 'Belum Ditugaskan'}
+                        </span>
                       </p>
                     </div>
-                    <span
-                      className={`px-2.5 py-1 rounded-full text-xs font-bold border ${badgeColor}`}
-                    >
-                      {effStatus}
-                    </span>
+                    <div className="flex flex-col items-end gap-1">
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-xs font-bold border ${badgeColor}`}
+                      >
+                        {effStatus}
+                      </span>
+                      {effStatus === 'Buka' && (
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                            branchActiveShift
+                              ? 'bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300'
+                              : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                          }`}
+                        >
+                          {branchActiveShift ? `Shift #${branchActiveShift.shiftKe} Aktif` : 'Belum Buka Shift'}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 gap-2 text-xs tabular-nums">
@@ -385,9 +414,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-400 block text-[10px]">Kas Laci Awal</span>
+                      <span className="text-slate-400 block text-[10px]">Modal Kas Laci (Shift)</span>
                       <span className="font-bold text-slate-700 dark:text-slate-200">
-                        {formatRupiah(Number(state.modalAwal) || 0)}
+                        {formatRupiah(branchActiveShift?.modalAwal ?? (Number(state.modalAwal) || 0))}
                       </span>
                     </div>
                     <div>
@@ -504,44 +533,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs">
             <h4 className="font-bold text-slate-800 dark:text-slate-100 text-sm mb-3 flex items-center gap-2">
               <Clock className="w-4 h-4 text-orange-600" />
-              Status Absensi & Buka Toko Hari Ini
+              Status Toko, Absensi &amp; Shift Hari Ini
             </h4>
             <div className="space-y-3 text-xs">
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 flex items-center justify-between">
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 flex items-center justify-between gap-2">
                 <div>
-                  <span className="font-bold text-slate-700 dark:text-slate-200 block">Absensi Masuk Kasir</span>
-                  <span className="text-slate-500 dark:text-slate-400 text-[11px]">
-                    {userTodayAbsen
-                      ? userTodayAbsen.status === 'Tepat Waktu' || userTodayAbsen.status === 'Terlambat'
-                        ? `Tercatat Jam: ${userTodayAbsen.jamMasuk}`
-                        : `Keterangan: ${userTodayAbsen.keterangan || userTodayAbsen.status}`
-                      : 'Belum melakukan absensi masuk'}
-                  </span>
-                </div>
-                <span
-                  className={`px-2.5 py-1 rounded-full font-bold text-[11px] ${
-                    userTodayAbsen
-                      ? userTodayAbsen.status === 'Tepat Waktu'
-                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                        : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                      : 'bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300'
-                  }`}
-                >
-                  {userTodayAbsen ? userTodayAbsen.status : 'Belum Absen'}
-                </span>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 flex items-center justify-between">
-                <div>
-                  <span className="font-bold text-slate-700 dark:text-slate-200 block">Operasional Toko</span>
+                  <span className="font-bold text-slate-700 dark:text-slate-200 block">1. Operasional Toko</span>
                   <span className="text-slate-500 dark:text-slate-400 text-[11px]">
                     {effectiveBranchStatus === 'Buka'
-                      ? `Buka sejak ${currentBranchState?.jamBuka || '-'} (Modal: ${formatRupiah(Number(currentBranchState?.modalAwal) || 0)})`
+                      ? `Toko buka sejak ${currentBranchState?.jamBuka || '-'}`
                       : 'Toko belum dibuka atau sedang tutup'}
                   </span>
                 </div>
                 <span
-                  className={`px-2.5 py-1 rounded-full font-bold text-[11px] ${
+                  className={`px-2.5 py-1 rounded-full font-bold text-[11px] shrink-0 ${
                     effectiveBranchStatus === 'Buka'
                       ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
                       : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
@@ -550,20 +555,70 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   {effectiveBranchStatus}
                 </span>
               </div>
+
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 flex items-center justify-between gap-2">
+                <div>
+                  <span className="font-bold text-slate-700 dark:text-slate-200 block">2. Absensi Masuk Kasir</span>
+                  <span className="text-slate-500 dark:text-slate-400 text-[11px]">
+                    {isUserClockedOutToday
+                      ? `Sudah Absen Pulang (${userTodayAbsen?.jamMasuk} - ${userTodayAbsen?.jamPulang})`
+                      : userTodayAbsen
+                      ? userTodayAbsen.status === 'Tepat Waktu' || userTodayAbsen.status === 'Terlambat'
+                        ? `Tercatat Jam: ${userTodayAbsen.jamMasuk}`
+                        : `Keterangan: ${userTodayAbsen.keterangan || userTodayAbsen.status}`
+                      : 'Belum melakukan absensi masuk'}
+                  </span>
+                </div>
+                <span
+                  className={`px-2.5 py-1 rounded-full font-bold text-[11px] shrink-0 ${
+                    isUserClockedOutToday
+                      ? 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
+                      : userTodayAbsen
+                      ? userTodayAbsen.status === 'Tepat Waktu'
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                        : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                      : 'bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300'
+                  }`}
+                >
+                  {isUserClockedOutToday ? 'Sudah Pulang' : userTodayAbsen ? userTodayAbsen.status : 'Belum Absen'}
+                </span>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 flex items-center justify-between gap-2">
+                <div>
+                  <span className="font-bold text-slate-700 dark:text-slate-200 block">3. Shift Kasir</span>
+                  <span className="text-slate-500 dark:text-slate-400 text-[11px]">
+                    {activeBranchShift
+                      ? `Shift #${activeBranchShift.shiftKe} • ${activeBranchShift.kasirNama} (Modal: ${formatRupiah(Number(activeBranchShift.modalAwal) || 0)})`
+                      : effectiveBranchStatus === 'Buka'
+                      ? 'Toko sudah buka, pastikan sudah Absen Masuk lalu Buka Shift Kasir'
+                      : 'Shift & modal kas laci dibuka setelah toko buka & absen masuk'}
+                  </span>
+                </div>
+                <span
+                  className={`px-2.5 py-1 rounded-full font-bold text-[11px] shrink-0 ${
+                    activeBranchShift
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                      : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                  }`}
+                >
+                  {activeBranchShift ? `Shift #${activeBranchShift.shiftKe}` : 'Belum Buka Shift'}
+                </span>
+              </div>
             </div>
 
             <div className="mt-4 flex gap-2">
               <button
-                onClick={() => setActiveTab('absensi')}
+                onClick={() => setActiveTab('bukaTutup')}
                 className="flex-1 py-2 px-3 bg-orange-50 hover:bg-orange-100 dark:bg-orange-950/40 dark:hover:bg-orange-950/60 text-orange-700 dark:text-orange-300 font-bold rounded-xl text-xs transition text-center cursor-pointer"
               >
-                Menu Absensi
+                Buka Toko &amp; Shift
               </button>
               <button
-                onClick={() => setActiveTab('bukaTutup')}
+                onClick={() => setActiveTab('absensi')}
                 className="flex-1 py-2 px-3 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-xl text-xs transition text-center cursor-pointer"
               >
-                Buka / Tutup Toko
+                Menu Absensi
               </button>
             </div>
           </div>

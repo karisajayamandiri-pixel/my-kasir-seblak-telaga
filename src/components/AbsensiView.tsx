@@ -29,9 +29,10 @@ import {
   ChevronRight,
   Save,
 } from 'lucide-react';
-import { Karyawan, Absensi, DataCabang, PengaturanOff, GajiKaryawanSetting, SlipGajiData, AppSettings } from '../types';
-import { getTodayStr, getNowTimeStr, formatRupiah, STORAGE_KEYS, loadFromStorage, saveToStorage } from '../utils/storage';
-import { getBranchName, getBranchId, getStoreBranchNames, isSameBranch } from '../utils/branchHelper';
+import { Karyawan, Absensi, DataCabang, PengaturanOff, GajiKaryawanSetting, SlipGajiData, AppSettings, AllTokoState, ActiveTab } from '../types';
+import { getTodayStr, getNowTimeStr, getNowShortTime, formatRupiah, STORAGE_KEYS, loadFromStorage, saveToStorage } from '../utils/storage';
+import { getBranchName, getBranchId, getStoreBranchNames, isSameBranch, getTokoStateForBranch, getEffectiveTokoStatus, getActiveShiftForBranch, isPusatBranch } from '../utils/branchHelper';
+import { compareHHmm, getEffectiveAbsensiStatus, isClockInLate, normalizeHHmm, shouldEnforceBranchOperationalGate } from '../utils/operationalHelper';
 import { BottomSheetPicker, BottomSheetPickerTrigger } from './BottomSheetPicker';
 import { firestoreSavePengaturanGaji, firestoreSavePengaturanGajiBatch } from '../services/firestoreSync';
 
@@ -48,6 +49,8 @@ interface AbsensiViewProps {
   onSavePengaturanOff?: (poff: PengaturanOff) => void;
   gajiSettings?: Record<string, GajiKaryawanSetting>;
   onSaveGajiSettings?: (settingsList: GajiKaryawanSetting[]) => void | Promise<void>;
+  tokoState?: AllTokoState;
+  onNavigateToTab?: (tab: ActiveTab) => void;
   appSettings?: AppSettings;
 }
 
@@ -64,6 +67,8 @@ export const AbsensiView: React.FC<AbsensiViewProps> = ({
   onSavePengaturanOff,
   gajiSettings: propGajiSettings,
   onSaveGajiSettings,
+  tokoState,
+  onNavigateToTab,
   appSettings,
 }) => {
   const roleNorm = (currentUser.jabatan || '').trim().toLowerCase();
@@ -106,7 +111,12 @@ export const AbsensiView: React.FC<AbsensiViewProps> = ({
   };
 
   const brandName = (appSettings?.namaUsaha || 'TELAGA WARNA').trim() || 'TELAGA WARNA';
-  const today = getTodayStr();
+  const [today, setToday] = useState<string>(() => getTodayStr());
+  const [nowClock, setNowClock] = useState<string>(() => getNowShortTime());
+
+  const liveCurrentUser = karyawanList.find((k) => k.id === currentUser.id) || currentUser;
+  const targetJamMasuk = normalizeHHmm(liveCurrentUser.jamMasukJadwal, '08:00');
+  const targetJamPulang = normalizeHHmm(liveCurrentUser.jamPulangJadwal, '17:00');
 
   const activeBranches = getStoreBranchNames(dataCabangList);
 
@@ -388,8 +398,8 @@ export const AbsensiView: React.FC<AbsensiViewProps> = ({
 *1. REKAP KEHADIRAN:*
 • Total Hadir Kerja: ${slipData.hadirCount} Hari
 • Hadir Tepat Waktu: ${slipData.tepatWaktuCount} Hari
-• Keterlambatan (>08:00): ${slipData.telatCount} Kali
-• Jadwal OFF Shift: ${slipData.offCount} Hari
+• Keterlambatan: ${slipData.telatCount} Kali
+${slipData.tidakPulangCount ? `• Tidak Absen Pulang: ${slipData.tidakPulangCount} Hari\n` : ''}• Jadwal OFF Shift: ${slipData.offCount} Hari
 • Izin: ${slipData.izinCount} Hari
 • Sakit: ${slipData.sakitCount} Hari
 
@@ -445,6 +455,23 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
   // Modal State for Deleting / Canceling Attendance (replaces confirm() browser)
   const [deletingAbsenTarget, setDeletingAbsenTarget] = useState<Absensi | null>(null);
 
+  // Auto-update clock & date rollover (reset tombol ke Absen Masuk otomatis saat berganti hari)
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const nextDate = getTodayStr();
+      setToday((prev) => {
+        if (prev !== nextDate) {
+          setFilterTanggal((curr) => (curr === prev ? nextDate : curr));
+          setSelectedTanggal((curr) => (curr === prev ? nextDate : curr));
+          setScheduleTanggal((curr) => (curr === prev ? nextDate : curr));
+        }
+        return nextDate;
+      });
+      setNowClock(getNowShortTime());
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   // Check today's record for logged-in user (supports both karyawanId & karyawan_id, prefers work/Off records)
   const myTodayMatches = absensiList.filter(
     (a) =>
@@ -455,6 +482,34 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
     myTodayMatches.find((a) => a.status === 'Tepat Waktu' || a.status === 'Terlambat') ||
     myTodayMatches.find((a) => a.status === 'Off') ||
     myTodayMatches[0];
+
+  const lastUnclosedPastAbsen = absensiList
+    .filter(
+      (a) =>
+        (a.karyawanId === currentUser.id || a.karyawan_id === currentUser.id) &&
+        getEffectiveAbsensiStatus(a, today) === 'Tidak Absen Pulang'
+    )
+    .sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''))[0];
+
+  const isActingAtPusat = isPusatBranch(currentBranchName || currentUser.cabang, dataCabangList);
+  const myBranchTokoState = !isActingAtPusat
+    ? getTokoStateForBranch(tokoState, currentBranchName || currentUser.cabang, dataCabangList)
+    : undefined;
+  const effectiveMyStoreStatus = getEffectiveTokoStatus(myBranchTokoState, today);
+  const activeBranchShift = getActiveShiftForBranch(myBranchTokoState, today);
+  const myOpenShift =
+    activeBranchShift && activeBranchShift.kasirId === currentUser.id ? activeBranchShift : null;
+  const isClockedInWorkToday = Boolean(
+    myTodayAbsen && (myTodayAbsen.status === 'Tepat Waktu' || myTodayAbsen.status === 'Terlambat')
+  );
+  const isClockedOutWorkToday = Boolean(
+    isClockedInWorkToday && myTodayAbsen?.jamPulang && myTodayAbsen.jamPulang !== '-'
+  );
+  const enforceOperationalOrder = shouldEnforceBranchOperationalGate(currentUser, dataCabangList);
+  const canManageBukaTutup = !['kitchen', 'crew store', 'driver'].includes(roleNorm);
+  const mustOpenStoreBeforeAbsen = enforceOperationalOrder && effectiveMyStoreStatus !== 'Buka';
+  const isBeforeJamPulang =
+    !(isOwner && useSimulationTime) && compareHHmm(nowClock, targetJamPulang) < 0;
 
   // Calculate duration between HH:mm:ss and HH:mm:ss safely without NaN
   const calculateDuration = (start: string, end: string): string => {
@@ -492,10 +547,19 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
       return;
     }
 
+    if (mustOpenStoreBeforeAbsen) {
+      setAbsensiNotice({
+        title: 'Toko Belum Dibuka',
+        message: canManageBukaTutup
+          ? `Cabang ${currentBranchName || currentUser.cabang} belum berstatus BUKA. Silakan lakukan Buka Toko terlebih dahulu di menu Buka / Tutup Toko sebelum melakukan Absen Masuk.`
+          : `Cabang ${currentBranchName || currentUser.cabang} belum berstatus BUKA. Harap tunggu Cashier atau Kepala Toko membuka operasional toko terlebih dahulu sebelum melakukan Absen Masuk.`,
+      });
+      return;
+    }
+
     const jamMasuk = (isOwner && useSimulationTime) ? simulatedTime : getNowTimeStr();
-    // Rule: Telat jika > 08:00
-    const [hh, mm] = jamMasuk.split(':').map(Number);
-    const isLate = hh > 8 || (hh === 8 && mm > 0);
+    // Rule: Telat jika melewati targetJamMasuk karyawan
+    const isLate = isClockInLate(jamMasuk, targetJamMasuk);
     const status: Absensi['status'] = isLate ? 'Terlambat' : 'Tepat Waktu';
     const resolvedBranchName = currentBranchName || currentUser.cabang;
     const resolvedBranchId =
@@ -520,8 +584,8 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
       durasi: '-',
       status,
       keterangan: isLate
-        ? 'Masuk melewati batas jam 08:00'
-        : 'Hadir tepat waktu sebelum 08:00',
+        ? `Masuk melewati batas jadwal ${targetJamMasuk}`
+        : `Hadir tepat waktu (jadwal ${targetJamMasuk})`,
     };
 
     onAddAbsensi(newAbsen);
@@ -529,8 +593,22 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
 
   // 2. Absen Pulang Mandiri
   const handleAbsenPulangSaya = () => {
-    if (!myTodayAbsen) return;
-    const jamPulang = (isOwner && useSimulationTime) ? '17:00:00' : getNowTimeStr();
+    if (!myTodayAbsen || !isClockedInWorkToday || isClockedOutWorkToday) return;
+    if (myOpenShift) {
+      setAbsensiNotice({
+        title: 'Shift Kasir Masih Aktif',
+        message: `Shift #${myOpenShift.shiftKe} atas nama ${myOpenShift.kasirNama} masih berstatus BUKA. Harap lakukan Tutup Shift Kasir terlebih dahulu di menu Buka / Tutup Toko sebelum klik Absen Pulang.`,
+      });
+      return;
+    }
+    if (isBeforeJamPulang) {
+      setAbsensiNotice({
+        title: 'Belum Waktunya Absen Pulang',
+        message: `Jadwal absen pulang Anda adalah pukul ${targetJamPulang} WIB (waktu saat ini ${nowClock} WIB). Tombol Absen Pulang baru dapat diklik mulai pukul ${targetJamPulang} WIB.`,
+      });
+      return;
+    }
+    const jamPulang = (isOwner && useSimulationTime) ? `${targetJamPulang}:00` : getNowTimeStr();
     const durasi = calculateDuration(myTodayAbsen.jamMasuk, jamPulang);
     onAbsenPulang(myTodayAbsen.id, jamPulang, durasi);
   };
@@ -1072,7 +1150,8 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
       aBranch.toLowerCase().includes(searchCabangInput.toLowerCase().trim()) ||
       (a.cabang || '').toLowerCase().includes(searchCabangInput.toLowerCase().trim());
     const matchTanggal = !filterTanggal || a.tanggal === filterTanggal;
-    const matchStatus = filterStatus === 'Semua' || a.status === filterStatus;
+    const effectiveStatus = getEffectiveAbsensiStatus(a, today);
+    const matchStatus = filterStatus === 'Semua' || effectiveStatus === filterStatus;
     const matchNama = !searchNama || (a.nama || '').toLowerCase().includes(searchNama.toLowerCase());
     return matchCabang && matchSearchCabang && matchTanggal && matchStatus && matchNama;
   });
@@ -1088,12 +1167,13 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
     return (!filterTanggal || a.tanggal === filterTanggal) && matchCabang;
   });
 
-  const countHadirTepat = activeAbsensiSubset.filter((a) => a.status === 'Tepat Waktu').length;
-  const countHadirTelat = activeAbsensiSubset.filter((a) => a.status === 'Terlambat').length;
-  const countIzin = activeAbsensiSubset.filter((a) => a.status === 'Izin').length;
-  const countSakit = activeAbsensiSubset.filter((a) => a.status === 'Sakit').length;
-  const countOff = activeAbsensiSubset.filter((a) => a.status === 'Off').length;
-  const countLibur = activeAbsensiSubset.filter((a) => a.status === 'Libur').length;
+  const countHadirTepat = activeAbsensiSubset.filter((a) => getEffectiveAbsensiStatus(a, today) === 'Tepat Waktu').length;
+  const countHadirTelat = activeAbsensiSubset.filter((a) => getEffectiveAbsensiStatus(a, today) === 'Terlambat').length;
+  const countTidakAbsenPulang = activeAbsensiSubset.filter((a) => getEffectiveAbsensiStatus(a, today) === 'Tidak Absen Pulang').length;
+  const countIzin = activeAbsensiSubset.filter((a) => getEffectiveAbsensiStatus(a, today) === 'Izin').length;
+  const countSakit = activeAbsensiSubset.filter((a) => getEffectiveAbsensiStatus(a, today) === 'Sakit').length;
+  const countOff = activeAbsensiSubset.filter((a) => getEffectiveAbsensiStatus(a, today) === 'Off').length;
+  const countLibur = activeAbsensiSubset.filter((a) => getEffectiveAbsensiStatus(a, today) === 'Libur').length;
 
   return (
     <div className="space-y-6">
@@ -1142,10 +1222,10 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
         <button
           type="button"
           onClick={() => setActiveSubTab('presensi')}
-          className={`px-4 py-2.5 font-bold text-xs rounded-t-xl transition flex items-center gap-2 border-b-2 cursor-pointer ${
+          className={`px-4 py-2.5 font-bold text-xs rounded-t-xl transition flex items-center gap-2 border-b-2 cursor-pointer whitespace-nowrap ${
             activeSubTab === 'presensi'
-              ? 'border-orange-600 text-orange-600 bg-orange-50/50'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
+              ? 'border-orange-600 text-orange-600 dark:text-orange-400 bg-orange-50/50 dark:bg-orange-950/30'
+              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
           }`}
         >
           <Clock className="w-4 h-4" />
@@ -1155,15 +1235,15 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
         <button
           type="button"
           onClick={() => setActiveSubTab('jadwalOff')}
-          className={`px-4 py-2.5 font-bold text-xs rounded-t-xl transition flex items-center gap-2 border-b-2 cursor-pointer ${
+          className={`px-4 py-2.5 font-bold text-xs rounded-t-xl transition flex items-center gap-2 border-b-2 cursor-pointer whitespace-nowrap ${
             activeSubTab === 'jadwalOff'
-              ? 'border-purple-600 text-purple-600 bg-purple-50/50'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
+              ? 'border-purple-600 text-purple-600 dark:text-purple-400 bg-purple-50/50 dark:bg-purple-950/30'
+              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
           }`}
         >
           <Coffee className="w-4 h-4" />
           <span>Jadwal OFF Karyawan</span>
-          <span className="px-1.5 py-0.5 rounded-full bg-purple-100 text-purple-800 text-[10px] font-black">
+          <span className="px-1.5 py-0.5 rounded-full bg-purple-100 dark:bg-purple-950/70 text-purple-800 dark:text-purple-300 text-[10px] font-black">
             Dinamis
           </span>
         </button>
@@ -1172,10 +1252,10 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
           <button
             type="button"
             onClick={() => setActiveSubTab('laporanBulanan')}
-            className={`px-4 py-2.5 font-bold text-xs rounded-t-xl transition flex items-center gap-2 border-b-2 cursor-pointer ${
+            className={`px-4 py-2.5 font-bold text-xs rounded-t-xl transition flex items-center gap-2 border-b-2 cursor-pointer whitespace-nowrap ${
               activeSubTab === 'laporanBulanan'
-                ? 'border-indigo-600 text-indigo-600 bg-indigo-50/50'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
+                ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 bg-indigo-50/50 dark:bg-indigo-950/30'
+                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
             }`}
           >
             <FileSpreadsheet className="w-4 h-4" />
@@ -1207,8 +1287,8 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
             <h3 className="text-lg font-black text-slate-800 dark:text-slate-100 mt-1.5">
               Absensi Mandiri: {currentUser.nama}
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Tanggal Hari Ini: <strong>{today}</strong> • Batas jam masuk kerja tepat waktu: 08:00 WIB
+            <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+              Tanggal Hari Ini: <strong>{today}</strong> • Jadwal Kerja Anda: <strong>{targetJamMasuk} - {targetJamPulang} WIB</strong>
             </p>
           </div>
 
@@ -1322,109 +1402,209 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* Absen Masuk Box */}
-            <div className="p-4 rounded-2xl border bg-slate-50 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-700 text-xs flex items-center gap-1.5">
-                  <UserCheck className="w-4 h-4 text-orange-600" />
-                  1. Absen Masuk
-                </span>
-                {myTodayAbsen && (
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                      myTodayAbsen.status === 'Tepat Waktu'
-                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                        : 'bg-amber-100 text-amber-800 border border-amber-300'
-                    }`}
-                  >
-                    {myTodayAbsen.status}
+          <div className="space-y-4">
+            {!isActingAtPusat && (
+              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`px-2.5 py-1 rounded-lg font-bold border ${
+                    effectiveMyStoreStatus === 'Buka'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                      : 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                  }`}>
+                    1. Toko: {effectiveMyStoreStatus}
                   </span>
-                )}
-              </div>
-
-              {myTodayAbsen ? (
-                <div className="p-3 bg-white rounded-xl border border-slate-200 text-xs space-y-1">
-                  <div className="text-slate-500 text-[11px]">Tercatat Jam Masuk:</div>
-                  <div className="text-xl font-black text-slate-800">
-                    {myTodayAbsen.jamMasuk}
-                  </div>
-                  <div className="text-[11px] text-slate-400">
-                    {myTodayAbsen.keterangan}
-                  </div>
+                  <span className={`px-2.5 py-1 rounded-lg font-bold border ${
+                    isClockedInWorkToday && !isClockedOutWorkToday
+                      ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                      : isClockedOutWorkToday
+                      ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
+                      : 'bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800'
+                  }`}>
+                    2. Absen: {isClockedOutWorkToday ? 'Sudah Pulang' : isClockedInWorkToday ? 'Aktif Masuk' : 'Belum Absen'}
+                  </span>
+                  <span className={`px-2.5 py-1 rounded-lg font-bold border ${
+                    activeBranchShift
+                      ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                      : 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                  }`}>
+                    3. Shift Kasir: {activeBranchShift ? `Shift #${activeBranchShift.shiftKe} (${activeBranchShift.kasirNama})` : 'Belum Buka Shift'}
+                  </span>
                 </div>
-              ) : (
-                <div className="space-y-2.5">
+                {onNavigateToTab && canManageBukaTutup && (
                   <button
                     type="button"
-                    onClick={handleAbsenMasukSaya}
-                    className="w-full py-3 bg-gradient-to-r from-orange-600 to-red-600 hover:from-orange-700 hover:to-red-700 text-white font-black rounded-xl text-xs flex items-center justify-center gap-2 shadow-md shadow-orange-500/20 cursor-pointer active:scale-95 transition"
+                    onClick={() => onNavigateToTab('bukaTutup')}
+                    className="px-3 py-1.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs shrink-0 cursor-pointer transition"
                   >
-                    <Check className="w-4 h-4 stroke-[3]" />
-                    <span>KLIK ABSEN MASUK SEKARANG</span>
+                    Buka Toko &amp; Shift Kasir
                   </button>
+                )}
+              </div>
+            )}
 
-                  <div className="text-center">
+            {!myTodayAbsen && lastUnclosedPastAbsen && (
+              <div className="p-3.5 rounded-2xl bg-orange-50 dark:bg-orange-950/40 border border-orange-200 dark:border-orange-800 flex items-start gap-2.5 text-xs text-orange-900 dark:text-orange-200">
+                <AlertTriangle className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0 mt-0.5" />
+                <div>
+                  <strong className="block">Hari Sebelumnya ({lastUnclosedPastAbsen.tanggal}): Tidak Absen Pulang</strong>
+                  <span className="text-[11px]">
+                    Anda tidak melakukan Absen Pulang pada tanggal tersebut sehingga tercatat status <strong>Tidak Absen Pulang</strong> di laporan. Pergantian hari otomatis mereset tombol ke <strong>Absen Masuk</strong> hari ini.
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Absen Masuk Box */}
+              <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-700 dark:text-slate-200 text-xs flex items-center gap-1.5">
+                    <UserCheck className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+                    Absen Masuk
+                  </span>
+                  {myTodayAbsen && (
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                        myTodayAbsen.status === 'Tepat Waktu'
+                          ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800'
+                          : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800'
+                      }`}
+                    >
+                      {myTodayAbsen.status}
+                    </span>
+                  )}
+                </div>
+
+                {myTodayAbsen ? (
+                  <div className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 text-xs space-y-1">
+                    <div className="text-slate-500 dark:text-slate-400 text-[11px]">Tercatat Jam Masuk:</div>
+                    <div className="text-xl font-black text-slate-800 dark:text-slate-100 tabular-nums">
+                      {myTodayAbsen.jamMasuk}
+                    </div>
+                    <div className="text-[11px] text-slate-400 dark:text-slate-400">
+                      {myTodayAbsen.keterangan}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
                     <button
                       type="button"
-                      onClick={() => {
-                        setSelectedJenis('Izin');
-                        setSelectedTanggal(today);
-                        setAlasanIzinSakit('');
-                        setShowIzinModal(true);
-                      }}
-                      className="text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline flex items-center justify-center gap-1 mx-auto cursor-pointer"
+                      disabled={mustOpenStoreBeforeAbsen}
+                      onClick={handleAbsenMasukSaya}
+                      className={`w-full py-3 font-black rounded-xl text-xs flex items-center justify-center gap-2 transition ${
+                        mustOpenStoreBeforeAbsen
+                          ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed shadow-none'
+                          : 'bg-gradient-to-r from-orange-600 to-red-600 hover:from-orange-700 hover:to-red-700 text-white shadow-md shadow-orange-500/20 cursor-pointer active:scale-95'
+                      }`}
                     >
-                      <UserMinus className="w-3.5 h-3.5" />
-                      <span>Tidak Masuk Hari Ini? Ajukan Izin / Sakit / Off / Libur</span>
+                      <Check className="w-4 h-4 stroke-[3]" />
+                      <span>
+                        {mustOpenStoreBeforeAbsen
+                          ? canManageBukaTutup
+                            ? 'BUKA TOKO DULU SEBELUM ABSEN'
+                            : 'MENUNGGU TOKO BUKA'
+                          : 'KLIK ABSEN MASUK SEKARANG'}
+                      </span>
                     </button>
-                  </div>
-                </div>
-              )}
-            </div>
 
-            {/* Absen Pulang Box */}
-            <div className="p-4 rounded-2xl border bg-slate-50 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-700 text-xs flex items-center gap-1.5">
-                  <Clock className="w-4 h-4 text-blue-600" />
-                  2. Absen Pulang
-                </span>
-                {myTodayAbsen?.jamPulang && myTodayAbsen.jamPulang !== '-' && (
-                  <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-bold border border-blue-300">
-                    Selesai Kerja
-                  </span>
+                    {mustOpenStoreBeforeAbsen && (
+                      <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-900 dark:text-amber-200 space-y-2">
+                        <p className="leading-snug font-medium">
+                          {canManageBukaTutup
+                            ? `Toko ${currentBranchName || currentUser.cabang} belum berstatus BUKA. Buka toko terlebih dahulu sebelum melakukan Absen Masuk.`
+                            : `Toko ${currentBranchName || currentUser.cabang} belum berstatus BUKA. Menunggu Cashier / Kepala Toko membuka toko terlebih dahulu.`}
+                        </p>
+                        {canManageBukaTutup && onNavigateToTab && (
+                          <button
+                            type="button"
+                            onClick={() => onNavigateToTab('bukaTutup')}
+                            className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-[11px] cursor-pointer transition"
+                          >
+                            Ke Menu Buka / Tutup Toko
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="text-center">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedJenis('Izin');
+                          setSelectedTanggal(today);
+                          setAlasanIzinSakit('');
+                          setShowIzinModal(true);
+                        }}
+                        className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline flex items-center justify-center gap-1 mx-auto cursor-pointer"
+                      >
+                        <UserMinus className="w-3.5 h-3.5" />
+                        <span>Tidak Masuk Hari Ini? Ajukan Izin / Sakit / Off / Libur</span>
+                      </button>
+                    </div>
+                  </div>
                 )}
               </div>
 
-              {myTodayAbsen?.jamPulang && myTodayAbsen.jamPulang !== '-' ? (
-                <div className="p-3 bg-white rounded-xl border border-slate-200 text-xs space-y-1">
-                  <div className="text-slate-500 text-[11px]">Jam Pulang & Durasi:</div>
-                  <div className="text-xl font-black text-slate-800">
-                    {myTodayAbsen.jamPulang}
-                  </div>
-                  <div className="text-[11px] font-semibold text-blue-600">
-                    Total Waktu Kerja: {myTodayAbsen.durasi || '-'}
-                  </div>
+              {/* Absen Pulang Box */}
+              <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-700 dark:text-slate-200 text-xs flex items-center gap-1.5">
+                    <Clock className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                    Absen Pulang
+                  </span>
+                  {myTodayAbsen?.jamPulang && myTodayAbsen.jamPulang !== '-' && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 text-[10px] font-bold border border-blue-300 dark:border-blue-800">
+                      Selesai Kerja
+                    </span>
+                  )}
                 </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={!myTodayAbsen}
-                  onClick={handleAbsenPulangSaya}
-                  className="w-full py-3 bg-slate-800 hover:bg-black disabled:bg-slate-200 disabled:text-slate-400 text-white font-black rounded-xl text-xs flex items-center justify-center gap-2 cursor-pointer transition shadow-xs"
-                >
-                  <Clock className="w-4 h-4" />
-                  <span>KLIK ABSEN PULANG</span>
-                </button>
-              )}
+
+                {myTodayAbsen?.jamPulang && myTodayAbsen.jamPulang !== '-' ? (
+                  <div className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 text-xs space-y-1">
+                    <div className="text-slate-500 dark:text-slate-400 text-[11px]">Jam Pulang &amp; Durasi:</div>
+                    <div className="text-xl font-black text-slate-800 dark:text-slate-100 tabular-nums">
+                      {myTodayAbsen.jamPulang}
+                    </div>
+                    <div className="text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+                      Total Waktu Kerja: {myTodayAbsen.durasi || '-'}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      disabled={!isClockedInWorkToday || Boolean(myOpenShift) || isBeforeJamPulang}
+                      onClick={handleAbsenPulangSaya}
+                      className="w-full py-3 bg-slate-800 dark:bg-slate-700 hover:bg-black dark:hover:bg-slate-600 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 text-white font-black rounded-xl text-xs flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed transition shadow-xs tabular-nums"
+                    >
+                      <Clock className="w-4 h-4" />
+                      <span>
+                        {myOpenShift
+                          ? 'TUTUP SHIFT DULU SEBELUM PULANG'
+                          : isClockedInWorkToday && isBeforeJamPulang
+                          ? `BELUM WAKTUNYA PULANG (${targetJamPulang})`
+                          : 'KLIK ABSEN PULANG'}
+                      </span>
+                    </button>
+                    {myOpenShift ? (
+                      <p className="text-[11px] text-amber-700 dark:text-amber-300 font-semibold leading-snug">
+                        Shift #{myOpenShift.shiftKe} masih BUKA. Tutup shift kasir terlebih dahulu sebelum absen pulang.
+                      </p>
+                    ) : isClockedInWorkToday && isBeforeJamPulang ? (
+                      <p className="text-[11px] text-amber-700 dark:text-amber-300 font-semibold leading-snug tabular-nums">
+                        Belum waktunya pulang. Tombol Absen Pulang aktif mulai pukul {targetJamPulang} WIB (saat ini {nowClock} WIB).
+                      </p>
+                    ) : null}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
       </div>
 
       {/* QUICK SUMMARY COUNTERS */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
         <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-2xl text-center space-y-0.5">
           <div className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300 flex items-center justify-center gap-1">
             <CheckCircle className="w-3.5 h-3.5" />
@@ -1436,9 +1616,17 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
         <div className="p-3.5 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-2xl text-center space-y-0.5">
           <div className="text-[11px] font-bold text-amber-800 dark:text-amber-300 flex items-center justify-center gap-1">
             <Clock className="w-3.5 h-3.5" />
-            <span>Terlambat (&gt;08:00)</span>
+            <span>Terlambat</span>
           </div>
           <div className="text-xl font-black text-amber-700 dark:text-amber-400 tabular-nums">{countHadirTelat}</div>
+        </div>
+
+        <div className="p-3.5 bg-orange-50 dark:bg-orange-950/30 border border-orange-200 dark:border-orange-800 rounded-2xl text-center space-y-0.5">
+          <div className="text-[11px] font-bold text-orange-800 dark:text-orange-300 flex items-center justify-center gap-1">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            <span>Tdk Pulang</span>
+          </div>
+          <div className="text-xl font-black text-orange-700 dark:text-orange-400 tabular-nums">{countTidakAbsenPulang}</div>
         </div>
 
         <div className="p-3.5 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-2xl text-center space-y-0.5">
@@ -1497,7 +1685,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
                 placeholder="Cari nama karyawan..."
                 value={searchNama}
                 onChange={(e) => setSearchNama(e.target.value)}
-                className="pl-8 pr-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold w-40"
+                className="pl-8 pr-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-lg text-xs font-semibold w-40"
               />
             </div>
 
@@ -1547,8 +1735,9 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
                 onSelect={(opt) => setFilterStatus(String(opt.id))}
                 options={[
                   { id: 'Semua', title: 'Semua Status', subtitle: 'Tampilkan seluruh status' },
-                  { id: 'Tepat Waktu', title: 'Tepat Waktu', subtitle: 'Hadir sebelum 08:00 WIB', badge: 'Hadir' },
-                  { id: 'Terlambat', title: 'Terlambat', subtitle: 'Hadir setelah 08:00 WIB', badge: 'Telat' },
+                  { id: 'Tepat Waktu', title: 'Tepat Waktu', subtitle: 'Hadir sesuai jadwal masuk', badge: 'Hadir' },
+                  { id: 'Terlambat', title: 'Terlambat', subtitle: 'Hadir melewati batas jadwal masuk', badge: 'Telat' },
+                  { id: 'Tidak Absen Pulang', title: 'Tidak Absen Pulang', subtitle: 'Tidak klik absen pulang hingga hari berganti', badge: 'Lupa Pulang' },
                   { id: 'Izin', title: 'Izin', subtitle: 'Izin tidak masuk resmi' },
                   { id: 'Sakit', title: 'Sakit', subtitle: 'Sakit dengan keterangan' },
                   { id: 'Off', title: 'Off (Libur Shift)', subtitle: 'Jadwal OFF berkala' },
@@ -1562,20 +1751,20 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
               type="date"
               value={filterTanggal}
               onChange={(e) => setFilterTanggal(e.target.value)}
-              className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold"
+              className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-lg text-xs font-semibold"
             />
           </div>
         </div>
 
         {filteredAbsensi.length === 0 ? (
-          <div className="py-12 text-center text-slate-400 text-xs">
+          <div className="py-12 text-center text-slate-400 dark:text-slate-500 text-xs">
             Tidak ada rekaman absensi untuk filter ini.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px]">
+                <tr className="bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-bold uppercase text-[10px]">
                   <th className="py-3 px-3">Tanggal</th>
                   <th className="py-3 px-3">Nama Karyawan</th>
                   <th className="py-3 px-3">Jabatan</th>
@@ -1590,63 +1779,69 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
                   )}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {filteredAbsensi.slice().reverse().map((a) => {
                   const displayJabatan =
                     a.jabatan ||
                     karyawanList.find((k) => k.id === a.karyawanId || k.nama === a.nama)?.jabatan ||
                     '-';
+                  const effectiveStatus = getEffectiveAbsensiStatus(a, today);
 
                   return (
-                    <tr key={a.id} className="hover:bg-slate-50/80 transition">
-                      <td className="py-3 px-3 text-slate-700 font-semibold whitespace-nowrap">
+                    <tr key={a.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition">
+                      <td className="py-3 px-3 text-slate-700 dark:text-slate-300 font-semibold whitespace-nowrap">
                         {a.tanggal}
                       </td>
-                      <td className="py-3 px-3 font-bold text-slate-900">
+                      <td className="py-3 px-3 font-bold text-slate-900 dark:text-slate-100">
                         {a.nama}
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap">
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-800 border border-slate-200">
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700">
                           {displayJabatan}
                         </span>
                       </td>
-                      <td className="py-3 px-3 font-bold text-orange-700 whitespace-nowrap">
+                      <td className="py-3 px-3 font-bold text-orange-700 dark:text-orange-400 whitespace-nowrap">
                         {getBranchName(a.cabang_id || a.cabang, dataCabangList) || a.cabang}
                       </td>
-                      <td className="py-3 px-3 font-semibold text-slate-700 whitespace-nowrap">
+                      <td className="py-3 px-3 font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap">
                         {a.jamMasuk}
                       </td>
-                      <td className="py-3 px-3 text-slate-600 whitespace-nowrap">
+                      <td className="py-3 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
                         {a.jamPulang || '-'}
                       </td>
-                      <td className="py-3 px-3 text-slate-600 whitespace-nowrap">
+                      <td className="py-3 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
                         {a.durasi || '-'}
                       </td>
                       <td className="py-3 px-3 text-center whitespace-nowrap">
                         <span
                           className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${
-                            a.status === 'Tepat Waktu'
+                            effectiveStatus === 'Tepat Waktu'
                               ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                              : a.status === 'Terlambat'
+                              : effectiveStatus === 'Terlambat'
                               ? 'bg-amber-100 text-amber-800 border border-amber-300'
-                              : a.status === 'Izin'
+                              : effectiveStatus === 'Tidak Absen Pulang'
+                              ? 'bg-orange-100 text-orange-800 border border-orange-300'
+                              : effectiveStatus === 'Izin'
                               ? 'bg-blue-100 text-blue-800 border border-blue-300'
-                              : a.status === 'Sakit'
+                              : effectiveStatus === 'Sakit'
                               ? 'bg-rose-100 text-rose-800 border border-rose-300'
-                              : a.status === 'Off'
+                              : effectiveStatus === 'Off'
                               ? 'bg-purple-100 text-purple-800 border border-purple-300'
                               : 'bg-indigo-100 text-indigo-800 border border-indigo-300'
                           }`}
                         >
-                          {a.status === 'Izin' && <UserMinus className="w-3 h-3" />}
-                          {a.status === 'Sakit' && <HeartPulse className="w-3 h-3" />}
-                          {a.status === 'Off' && <Coffee className="w-3 h-3" />}
-                          {a.status === 'Libur' && <Calendar className="w-3 h-3" />}
-                          <span>{a.status}</span>
+                          {effectiveStatus === 'Tidak Absen Pulang' && <AlertTriangle className="w-3 h-3" />}
+                          {effectiveStatus === 'Izin' && <UserMinus className="w-3 h-3" />}
+                          {effectiveStatus === 'Sakit' && <HeartPulse className="w-3 h-3" />}
+                          {effectiveStatus === 'Off' && <Coffee className="w-3 h-3" />}
+                          {effectiveStatus === 'Libur' && <Calendar className="w-3 h-3" />}
+                          <span>{effectiveStatus}</span>
                         </span>
                       </td>
                       <td className="py-3 px-3 text-slate-500 text-[11px] max-w-xs">
-                        {a.keterangan || '-'}
+                        {effectiveStatus === 'Tidak Absen Pulang' && !(a.keterangan || '').toLowerCase().includes('tidak absen pulang')
+                          ? `${a.keterangan ? `${a.keterangan} • ` : ''}Tidak melakukan absen pulang`
+                          : (a.keterangan || '-')}
                       </td>
                       {isDcPusatOrOwner && (
                         <td className="py-3 px-3 text-right whitespace-nowrap">
@@ -1968,6 +2163,10 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
                                 <span className="w-1.5 h-1.5 rounded-full bg-red-600 shrink-0" />
                                 OFF
                               </span>
+                            ) : rec && getEffectiveAbsensiStatus(rec, today) === 'Tidak Absen Pulang' ? (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-orange-100 dark:bg-orange-950/60 text-orange-800 dark:text-orange-300 text-[10px] font-bold" title="Tidak Absen Pulang">
+                                TP
+                              </span>
                             ) : rec?.status === 'Tepat Waktu' || rec?.status === 'Terlambat' ? (
                               <Check
                                 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 mx-auto stroke-[2.5]"
@@ -2164,6 +2363,10 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
                 <span className="w-5 h-5 rounded-md bg-amber-100 flex items-center justify-center text-[10px]">T</span>
                 Terlambat
               </span>
+              <span className="inline-flex items-center gap-1 text-orange-800 font-bold">
+                <span className="w-5 h-5 rounded-md bg-orange-100 flex items-center justify-center text-[10px]">TP</span>
+                Tidak Absen Pulang
+              </span>
               <span className="inline-flex items-center gap-1 text-purple-800 font-bold">
                 <span className="w-5 h-5 rounded-md bg-purple-100 flex items-center justify-center text-[10px]">OFF</span>
                 Jadwal OFF Shift
@@ -2196,6 +2399,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
                     ))}
                     <th className="p-2 text-center bg-emerald-50 text-emerald-800 border-l">Hadir</th>
                     <th className="p-2 text-center bg-amber-50 text-amber-800">Telat</th>
+                    <th className="p-2 text-center bg-orange-50 text-orange-800" title="Tidak Absen Pulang">TP</th>
                     <th className="p-2 text-center bg-purple-50 text-purple-800">OFF</th>
                     <th className="p-2 text-center bg-blue-50 text-blue-800">Izin</th>
                     <th className="p-2 text-center bg-rose-50 text-rose-800">Sakit</th>
@@ -2211,7 +2415,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
                 <tbody className="divide-y divide-slate-100">
                   {filteredEmployees.length === 0 ? (
                     <tr>
-                      <td colSpan={daysArray.length + 11} className="p-8 text-center text-slate-400 italic">
+                      <td colSpan={daysArray.length + 12} className="p-8 text-center text-slate-400 italic">
                         Tidak ada data karyawan yang sesuai filter.
                       </td>
                     </tr>
@@ -2219,6 +2423,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
                     filteredEmployees.map((emp, idx) => {
                       let hadirCount = 0;
                       let telatCount = 0;
+                      let tidakPulangCount = 0;
                       let offCount = 0;
                       let izinCount = 0;
                       let sakitCount = 0;
@@ -2250,14 +2455,26 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
 
                             let cellContent = <span className="text-slate-300">-</span>;
                             if (record) {
-                              if (record.status === 'Tepat Waktu') {
+                              const effStatus = getEffectiveAbsensiStatus(record, today);
+                              if (effStatus === 'Tidak Absen Pulang') {
+                                hadirCount++;
+                                tidakPulangCount++;
+                                if (record.status === 'Terlambat') {
+                                  telatCount++;
+                                }
+                                cellContent = (
+                                  <span className="w-5 h-5 rounded bg-orange-100 text-orange-800 font-black text-[9px] flex items-center justify-center mx-auto" title="Tidak Absen Pulang">
+                                    TP
+                                  </span>
+                                );
+                              } else if (effStatus === 'Tepat Waktu') {
                                 hadirCount++;
                                 cellContent = (
                                   <span className="w-5 h-5 rounded bg-emerald-100 text-emerald-800 font-black text-[9px] flex items-center justify-center mx-auto" title="Tepat Waktu">
                                     H
                                   </span>
                                 );
-                              } else if (record.status === 'Terlambat') {
+                              } else if (effStatus === 'Terlambat') {
                                 telatCount++;
                                 hadirCount++;
                                 cellContent = (
@@ -2265,28 +2482,28 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
                                     T
                                   </span>
                                 );
-                              } else if (record.status === 'Off') {
+                              } else if (effStatus === 'Off') {
                                 offCount++;
                                 cellContent = (
                                   <span className="w-5 h-5 rounded bg-purple-100 text-purple-800 font-black text-[8px] flex items-center justify-center mx-auto" title="Off Shift">
                                     OFF
                                   </span>
                                 );
-                              } else if (record.status === 'Izin') {
+                              } else if (effStatus === 'Izin') {
                                 izinCount++;
                                 cellContent = (
                                   <span className="w-5 h-5 rounded bg-blue-100 text-blue-800 font-black text-[9px] flex items-center justify-center mx-auto" title="Izin">
                                     I
                                   </span>
                                 );
-                              } else if (record.status === 'Sakit') {
+                              } else if (effStatus === 'Sakit') {
                                 sakitCount++;
                                 cellContent = (
                                   <span className="w-5 h-5 rounded bg-rose-100 text-rose-800 font-black text-[9px] flex items-center justify-center mx-auto" title="Sakit">
                                     S
                                   </span>
                                 );
-                              } else if (record.status === 'Libur') {
+                              } else if (effStatus === 'Libur') {
                                 liburCount++;
                                 cellContent = (
                                   <span className="w-5 h-5 rounded bg-indigo-100 text-indigo-800 font-black text-[9px] flex items-center justify-center mx-auto" title="Libur Toko">
@@ -2309,6 +2526,9 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
                           </td>
                           <td className="p-2 text-center font-bold text-amber-700 bg-amber-50/50">
                             {telatCount}
+                          </td>
+                          <td className="p-2 text-center font-bold text-orange-700 bg-orange-50/50">
+                            {tidakPulangCount}
                           </td>
                           <td className="p-2 text-center font-black text-purple-700 bg-purple-50/50">
                             {offCount}
@@ -2353,6 +2573,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
                               hadirCount,
                               tepatWaktuCount: Math.max(0, hadirCount - telatCount),
                               telatCount,
+                              tidakPulangCount,
                               offCount,
                               izinCount,
                               sakitCount,
@@ -2424,7 +2645,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
 
             <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 text-[11px] text-slate-600 flex items-center justify-between flex-wrap gap-2">
               <div>
-                * Standar Perhitungan Gaji: <strong>Gaji Pokok Harian + Uang Makan</strong> dikurangi <strong>Denda Keterlambatan (&gt;08:00)</strong>. Owner dapat mengatur tarif gaji harian masing-masing karyawan lewat tombol <strong>&quot;Edit Gaji&quot;</strong>, mencetak slip gaji resmi, dan membagikannya langsung ke WhatsApp karyawan.
+                * Standar Perhitungan Gaji: <strong>Gaji Pokok Harian + Uang Makan</strong> dikurangi <strong>Denda Keterlambatan (melewati jadwal masuk)</strong>. Owner dapat mengatur tarif gaji harian masing-masing karyawan lewat tombol <strong>&quot;Edit Gaji&quot;</strong>, mencetak slip gaji resmi, dan membagikannya langsung ke WhatsApp karyawan.
               </div>
               <div>
                 Total Karyawan Terhitung: <strong>{filteredEmployees.length} Orang</strong>
@@ -2439,7 +2660,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
   {/* MODAL 1: INPUT IZIN / SAKIT / OFF / LIBUR MANDIRI (Akun Login Saat Ini) */}
       {showIzinModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 border-2 border-slate-100">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 border-2 border-slate-100 dark:border-slate-800 max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b pb-3">
               <div className="flex items-center gap-2">
                 <div className="w-9 h-9 bg-blue-100 text-blue-600 rounded-xl flex items-center justify-center">
@@ -2650,7 +2871,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
       {/* MODAL 2: PENJADWALAN OFF & LIBUR OLEH OWNER / ADMIN DC PUSAT */}
       {showScheduleModal && isDcPusatOrOwner && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4 border-2 border-purple-200">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4 border-2 border-purple-200 dark:border-purple-800 max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 bg-purple-100 text-purple-700 rounded-2xl flex items-center justify-center shadow-xs">
@@ -2883,7 +3104,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
       {/* MODAL 3: KONFIRMASI GANTI STATUS HARI INI (Replaces window.confirm()) */}
       {showReplaceConfirmModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 border-2 border-amber-200 text-center">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 border-2 border-amber-200 dark:border-amber-800 text-center max-h-[92dvh] overflow-y-auto">
             <div className="w-12 h-12 bg-amber-100 text-amber-700 rounded-2xl flex items-center justify-center mx-auto">
               <AlertTriangle className="w-6 h-6" />
             </div>
@@ -2921,7 +3142,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
       {/* MODAL 4: KONFIRMASI HAPUS / BATALKAN JADWAL (Replaces window.confirm()) */}
       {deletingAbsenTarget && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 border-2 border-red-200 text-center">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 border-2 border-red-200 dark:border-red-800 text-center max-h-[92dvh] overflow-y-auto">
             <div className="w-12 h-12 bg-red-100 text-red-600 rounded-2xl flex items-center justify-center mx-auto">
               <Trash2 className="w-6 h-6" />
             </div>
@@ -2956,7 +3177,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
       {/* MODAL 5: PENGATURAN MAKS. OFF/HARI PER CABANG (Tabel: pengaturan_off) */}
       {settingOffBranch && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 border-2 border-purple-200">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 border-2 border-purple-200 dark:border-purple-800 max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b pb-3">
               <div className="flex items-center gap-2">
                 <div className="w-10 h-10 bg-purple-100 text-purple-700 rounded-xl flex items-center justify-center">
@@ -3098,7 +3319,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
       {/* MODAL EDIT GAJI KARYAWAN OLEH OWNER */}
       {isOwner && editingGajiEmp && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 border-2 border-slate-100">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 border-2 border-slate-100 dark:border-slate-800 max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b pb-3">
               <div className="flex items-center gap-2">
                 <div className="w-9 h-9 bg-amber-100 text-amber-700 rounded-xl flex items-center justify-center">
@@ -3175,7 +3396,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  Denda Keterlambatan (Rp / Kali Telat &gt;08:00)
+                  Denda Keterlambatan (Rp / Kali Telat)
                 </label>
                 <input
                   type="number"
@@ -3386,7 +3607,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
 
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    Denda Terlambat (Rp/kali &gt;08:00)
+                    Denda Terlambat (Rp/kali telat)
                   </label>
                   <input
                     type="number"
@@ -3458,7 +3679,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
       {/* MODAL PREVIEW & KIRIM SLIP GAJI VIA WHATSAPP (Pengganti window.open) */}
       {waShareModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 border border-slate-200 dark:border-slate-800">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 border border-slate-200 dark:border-slate-800 max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 rounded-xl flex items-center justify-center">
@@ -3540,7 +3761,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
             onClick={() => setCalendarOffEmp(null)}
           >
             <div
-              className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-5 shadow-2xl space-y-4 border border-slate-200 dark:border-slate-800"
+              className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-5 shadow-2xl space-y-4 border border-slate-200 dark:border-slate-800 max-h-[92dvh] overflow-y-auto"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
@@ -3712,7 +3933,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
       {/* IN-APP NOTICE DIALOG (Pengganti alert()) */}
       {absensiNotice && (
         <div className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 border border-slate-200 dark:border-slate-800 text-center">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 border border-slate-200 dark:border-slate-800 text-center max-h-[92dvh] overflow-y-auto">
             <div className="w-12 h-12 bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 rounded-2xl flex items-center justify-center mx-auto">
               <AlertTriangle className="w-6 h-6" />
             </div>

@@ -344,8 +344,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     currentAttempts >= 3;
 
   return (
-    <div className="min-h-screen brand-login-backdrop flex items-center justify-center p-4 transition-colors">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-orange-100 dark:border-slate-800 overflow-hidden">
+    <div className="min-h-[100dvh] brand-login-backdrop flex items-center justify-center p-4 py-6 overflow-y-auto transition-colors">
+      <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-orange-100 dark:border-slate-800 overflow-hidden my-auto">
         {/* Brand Header */}
         <div className="brand-gradient text-white p-6 text-center">
           <div className="w-24 h-24 mx-auto flex items-center justify-center mb-2.5">
@@ -522,7 +522,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
       {/* MODAL 1: OWNER NIB RECOVERY (Salah password 3 kali) */}
       {showOwnerNibModal && targetOwner && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 border-2 border-amber-300 dark:border-amber-700">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 border-2 border-amber-300 dark:border-amber-700 max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div className="flex items-center gap-2">
                 <div className="w-10 h-10 bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 rounded-2xl flex items-center justify-center font-black">
@@ -629,7 +629,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
       {/* MODAL 2: ADMIN DC PUSAT NIK RECOVERY (Salah password 3 kali) */}
       {showAdminNikModal && targetAdmin && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 border-2 border-red-300 dark:border-red-800">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 border-2 border-red-300 dark:border-red-800 max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div className="flex items-center gap-2">
                 <div className="w-10 h-10 bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-300 rounded-2xl flex items-center justify-center font-black">
@@ -736,7 +736,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
       {/* MODAL 3: EMPLOYEE CONTACT ADMIN DC PUSAT (WhatsApp Button) */}
       {showEmployeeContactModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 border-2 border-emerald-300 dark:border-emerald-700">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 border-2 border-emerald-300 dark:border-emerald-700 max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b dark:border-slate-800 pb-3">
               <div className="flex items-center gap-2">
                 <div className="w-10 h-10 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 rounded-2xl flex items-center justify-center font-black">

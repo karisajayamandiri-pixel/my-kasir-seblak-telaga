@@ -335,7 +335,7 @@ export function buildDynamicManifestJson(
     start_url: '/',
     scope: '/',
     display: 'standalone',
-    orientation: 'portrait',
+    orientation: 'any',
     background_color: resolvedThemeColor,
     theme_color: resolvedThemeColor,
     lang: 'id',

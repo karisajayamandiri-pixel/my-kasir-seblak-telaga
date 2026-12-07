@@ -623,6 +623,9 @@ export function subscribeToRealtimeFirestore(callbacks: {
           terakhirUpdate: data.terakhirUpdate,
           terakhirTutupTanggal: data.terakhirTutupTanggal,
           sudahTutupHariIni: data.sudahTutupHariIni,
+          shiftStatus: data.shiftStatus,
+          activeShift: data.activeShift ?? null,
+          shiftHistory: Array.isArray(data.shiftHistory) ? data.shiftHistory : [],
         };
       }
     });

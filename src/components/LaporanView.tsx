@@ -876,7 +876,20 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
                               {formatRupiah(lap.pengeluaran)}
                             </td>
                             <td className="py-3 px-3 text-right font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                              {formatRupiah(lap.cashLaci)}
+                              {Array.isArray(lap.shiftLogs) && lap.shiftLogs.length > 0 ? (
+                                <div className="space-y-0.5">
+                                  {lap.shiftLogs.map((sh) => (
+                                    <div key={sh.id} className="text-[11px] whitespace-nowrap">
+                                      <span className="text-slate-500 dark:text-slate-400 font-semibold mr-1">
+                                        {sh.kasirNama}:
+                                      </span>
+                                      <span>{formatRupiah(Number(sh.cashFisikAkhir) || 0)}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                formatRupiah(lap.cashLaci)
+                              )}
                             </td>
                             <td className="py-3 px-3 text-center">
                               <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300">

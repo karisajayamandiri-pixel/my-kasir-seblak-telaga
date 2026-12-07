@@ -565,6 +565,35 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [setoranTokoList]);
 
+  // Keep logged-in currentUser synchronized with latest Karyawan schedule/profile changes
+  useEffect(() => {
+    if (!currentUser) return;
+    const latest = karyawanList.find((k) => k.id === currentUser.id);
+    if (!latest) return;
+    const roleNorm = (latest.jabatan || '').trim().toLowerCase();
+    const effectiveCabang = (
+      (roleNorm === 'owner' || roleNorm === 'supervisor area') && !isPusatBranch(currentUser.cabang)
+        ? currentUser.cabang
+        : latest.cabang
+    ) as Cabang;
+    if (
+      latest.jamMasukJadwal !== currentUser.jamMasukJadwal ||
+      latest.jamPulangJadwal !== currentUser.jamPulangJadwal ||
+      latest.nama !== currentUser.nama ||
+      latest.jabatan !== currentUser.jabatan ||
+      effectiveCabang !== currentUser.cabang ||
+      latest.cabang_id !== currentUser.cabang_id ||
+      latest.branchId !== currentUser.branchId ||
+      latest.status !== currentUser.status ||
+      latest.hp !== currentUser.hp
+    ) {
+      setCurrentUser({
+        ...latest,
+        cabang: effectiveCabang,
+      });
+    }
+  }, [karyawanList, currentUser]);
+
   // Auth Handlers
   const handleLoginSuccess = (user: Karyawan, selectedCabang: string) => {
     const normalizedUser = normalizeOwnerRecord(user);
@@ -2207,6 +2236,9 @@ export default function App() {
             onEditPesananBelumBayar={handleEditPesananBelumBayar}
             onVoidPesananLunas={handleVoidPesananLunas}
             dataCabangList={dataCabangList}
+            tokoState={tokoState}
+            absensiList={absensiList}
+            onNavigateToTab={setActiveTab}
             onOpenPrintModal={openPrintModal}
             onNavigateToPos={() => setActiveTab('pos')}
           />
@@ -2260,6 +2292,9 @@ export default function App() {
             stokCabang={stokCabang}
             permintaanList={permintaanList}
             dataCabangList={dataCabangList}
+            tokoState={tokoState}
+            absensiList={absensiList}
+            onNavigateToTab={setActiveTab}
             onAddPermintaan={handleAddPermintaan}
           />
         )}
@@ -2295,6 +2330,9 @@ export default function App() {
             onUpdateStokCabang={handleUpdateStokCabang}
             onConfirmTerimaSuratJalan={handleConfirmTerimaSuratJalan}
             dataCabangList={dataCabangList}
+            tokoState={tokoState}
+            absensiList={absensiList}
+            onNavigateToTab={setActiveTab}
           />
         )}
 
@@ -2312,6 +2350,8 @@ export default function App() {
             onSavePengaturanOff={handleSavePengaturanOff}
             gajiSettings={gajiSettings}
             onSaveGajiSettings={handleSaveGajiSettings}
+            tokoState={tokoState}
+            onNavigateToTab={setActiveTab}
             appSettings={appSettings}
           />
         )}
@@ -2329,6 +2369,7 @@ export default function App() {
             onAddAuditLog={handleAddAuditLog}
             pengeluaranList={pengeluaranList}
             onOpenPrintModal={openPrintModal}
+            onNavigateToTab={setActiveTab}
             ownerPhone={
               karyawanList.find((k) => isOwnerRole(k.jabatan) && k.status === 'Aktif')?.hp ||
               karyawanList.find((k) => isOwnerRole(k.jabatan))?.hp
@@ -2349,6 +2390,9 @@ export default function App() {
             onRegisterNotaHash={handleRegisterNotaHash}
             onAddAuditLog={handleAddAuditLog}
             dataCabangList={dataCabangList}
+            tokoState={tokoState}
+            absensiList={absensiList}
+            onNavigateToTab={setActiveTab}
           />
         )}
 

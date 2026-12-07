@@ -27,6 +27,9 @@ import {
   ArrowRight,
   Wallet,
   Image as ImageIcon,
+  Lock,
+  AlertTriangle,
+  Users,
 } from 'lucide-react';
 import {
   Karyawan,
@@ -61,6 +64,8 @@ import {
   getTokoStateForBranch,
   getEffectiveTokoStatus,
   isTokoClosedToday,
+  getActiveShiftForBranch,
+  isShiftOpenForBranch,
 } from '../utils/branchHelper';
 import { DEFAULT_BUSINESS_NAME } from '../utils/theme';
 
@@ -108,16 +113,30 @@ export const PosView: React.FC<PosViewProps> = ({
   const isDeliveryEnabled = isDeliveryEnabledForBranch(currentBranch);
   const today = getTodayStr();
 
-  // Verification checks (requires real clock-in Tepat Waktu / Terlambat)
-  const isAbsenToday = absensiList.some(
+  // Verification checks (requires active Absen Masuk, Store Buka, and current user's Shift Buka)
+  const todayWorkAbsenRecords = absensiList.filter(
     (a) =>
       (a.karyawanId === currentUser.id || a.karyawan_id === currentUser.id) &&
       a.tanggal === today &&
       (a.status === 'Tepat Waktu' || a.status === 'Terlambat')
   );
+  const isAbsenToday = todayWorkAbsenRecords.some(
+    (a) => !a.jamPulang || a.jamPulang === '-'
+  );
+  const isAlreadyClockedOut = todayWorkAbsenRecords.length > 0 && !isAbsenToday;
+
   const currentBranchState = getTokoStateForBranch(tokoState, currentBranchName || currentUser.cabang, dataCabangList);
   const effectiveBranchStatus = getEffectiveTokoStatus(currentBranchState, today);
   const isTokoBuka = effectiveBranchStatus === 'Buka';
+  const activeShift = getActiveShiftForBranch(currentBranchState, today);
+  const isShiftOpen = isShiftOpenForBranch(currentBranchState, today);
+  const isMyShiftActive = Boolean(
+    activeShift && activeShift.status === 'Buka' && activeShift.kasirId === currentUser.id
+  );
+  const isOtherCashierShiftActive = Boolean(
+    activeShift && activeShift.status === 'Buka' && activeShift.kasirId !== currentUser.id
+  );
+  const isPosReady = isAbsenToday && isTokoBuka && isMyShiftActive;
 
   // Sub-tabs: 'pos' or 'riwayat'
   const [activeSubTab, setActiveSubTab] = useState<'pos' | 'riwayat'>('pos');
@@ -350,20 +369,47 @@ export const PosView: React.FC<PosViewProps> = ({
 
   const isSudahTutupHariIni = isTokoClosedToday(currentBranchState, today);
 
-  // Cart operations
-  const addToCart = (menu: KatalogMenu) => {
+  const getPosBlockNotice = (): { title: string; message: string } => {
     if (!isTokoBuka) {
       if (isSudahTutupHariIni) {
-        setPosNotice({
+        return {
           title: 'Terminal POS Terkunci',
-          message: `Toko ${currentBranchName} sudah DITUTUP untuk hari ini (${today}). Terminal POS terkunci dan tidak dapat melakukan transaksi hingga besok hari.`,
-        });
-      } else {
-        setPosNotice({
-          title: 'Toko Belum Dibuka',
-          message: `Toko ${currentBranchName} belum dibuka! Harap buka toko & input modal awal laci terlebih dahulu di menu Buka / Tutup Toko.`,
-        });
+          message: `Toko ${currentBranchName} sudah DITUTUP untuk hari ini (${today}). Terminal POS terkunci hingga hari operasional berikutnya.`,
+        };
       }
+      return {
+        title: 'Toko Belum Dibuka',
+        message: `Toko ${currentBranchName} belum dibuka! Harap lakukan Buka Toko terlebih dahulu di menu Buka / Tutup Toko & Shift, lalu lakukan Absen Masuk dan Buka Shift Kasir.`,
+      };
+    }
+    if (isAlreadyClockedOut) {
+      return {
+        title: 'Anda Sudah Absen Pulang',
+        message: `Shift kerja Anda hari ini sudah selesai (Absen Pulang tercatat). POS Kasir tidak dapat digunakan lagi oleh akun Anda hari ini.`,
+      };
+    }
+    if (!isAbsenToday) {
+      return {
+        title: 'Wajib Absen Masuk Terlebih Dahulu',
+        message: `Toko ${currentBranchName} sudah BUKA, tetapi Anda belum melakukan Absen Masuk hari ini. Silakan lakukan absensi masuk di menu Absensi sebelum membuka Shift Kasir & mengoperasikan POS.`,
+      };
+    }
+    if (isOtherCashierShiftActive && activeShift) {
+      return {
+        title: `Shift #${activeShift.shiftKe} Masih Aktif (${activeShift.kasirNama})`,
+        message: `Shift kasir sebelumnya (${activeShift.kasirNama}) belum ditutup. Harap tutup shift tersebut terlebih dahulu di menu Buka / Tutup Toko & Shift, lalu klik Buka Shift untuk akun Anda.`,
+      };
+    }
+    return {
+      title: 'Shift Kasir Belum Dibuka',
+      message: `Toko ${currentBranchName} sudah buka dan Anda sudah Absen Masuk, tetapi Shift Kasir Anda belum dibuka. Silakan klik Buka Shift Kasir di menu Buka / Tutup Toko & Shift sebelum melayani transaksi.`,
+    };
+  };
+
+  // Cart operations
+  const addToCart = (menu: KatalogMenu) => {
+    if (!isPosReady) {
+      setPosNotice(getPosBlockNotice());
       return;
     }
 
@@ -449,11 +495,8 @@ export const PosView: React.FC<PosViewProps> = ({
 
   // Process Payment / Order validation
   const handleProcessPayment = (mode: 'BELUM_BAYAR' | 'LUNAS' = 'BELUM_BAYAR') => {
-    if (!isTokoBuka) {
-      setPosNotice({
-        title: 'Toko Tidak Buka',
-        message: `Toko ${currentBranchName} sedang tidak buka. Transaksi tidak dapat diproses.`,
-      });
+    if (!isPosReady) {
+      setPosNotice(getPosBlockNotice());
       return;
     }
     if (cart.length === 0) {
@@ -638,6 +681,7 @@ export const PosView: React.FC<PosViewProps> = ({
       kasirNama: currentUser.nama,
       kasirJabatan: currentUser.jabatan,
       kasirBertugas: currentUser.nama,
+      ...(activeShift ? { shiftId: activeShift.id, shiftKe: activeShift.shiftKe } : {}),
       items: [...cart],
       tipePesanan: tipePesanan,
       nomorPesanan: assignedOrderNumber,
@@ -702,33 +746,21 @@ export const PosView: React.FC<PosViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Warning banner if not clocked in or store closed */}
-      {(!isAbsenToday || !isTokoBuka) && (
+      {/* Warning banner on Riwayat tab if POS operational prerequisites are incomplete */}
+      {activeSubTab === 'riwayat' && !isPosReady && (
         <div className="p-4 bg-amber-50 dark:bg-amber-950/40 border-2 border-amber-300 dark:border-amber-800 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs shadow-xs">
           <div className="flex items-center gap-2.5">
             <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
             <div>
               <p className="font-bold text-amber-900 dark:text-amber-200">
-                Peringatan Operasional POS ({currentUser.cabang}):
+                Status Operasional POS ({currentBranchName}):
               </p>
               <p className="text-amber-800 dark:text-amber-300">
-                {!isAbsenToday && !isTokoBuka
-                  ? 'Anda belum Absen Masuk dan Toko belum dibuka. Harap lakukan absensi terlebih dahulu.'
-                  : !isAbsenToday
-                  ? 'Anda belum melakukan Absen Masuk hari ini. Wajib absen tombol sebelum melayani.'
-                  : `Status Toko masih ${effectiveBranchStatus === 'Tutup' ? 'TUTUP' : 'BELUM BUKA'}. Harap buka toko & input modal awal laci terlebih dahulu.`}
+                {getPosBlockNotice().message}
               </p>
             </div>
           </div>
-          <div className="flex gap-2">
-            {!isAbsenToday && (
-              <button
-                onClick={() => onNavigateToTab('absensi')}
-                className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg cursor-pointer transition"
-              >
-                Absen Masuk
-              </button>
-            )}
+          <div className="flex flex-wrap gap-2">
             {!isTokoBuka && (
               <button
                 onClick={() => onNavigateToTab('bukaTutup')}
@@ -737,12 +769,28 @@ export const PosView: React.FC<PosViewProps> = ({
                 Buka Toko
               </button>
             )}
+            {!isAbsenToday && (
+              <button
+                onClick={() => onNavigateToTab('absensi')}
+                className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg cursor-pointer transition"
+              >
+                Absen Masuk
+              </button>
+            )}
+            {isTokoBuka && !isMyShiftActive && (
+              <button
+                onClick={() => onNavigateToTab('bukaTutup')}
+                className="px-3 py-1.5 brand-gradient hover:opacity-95 text-white font-bold rounded-lg cursor-pointer transition"
+              >
+                Buka Shift Kasir
+              </button>
+            )}
           </div>
         </div>
       )}
 
       {/* POS Sub Navigation Tabs */}
-      <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
         <div className="flex gap-2">
           <button
             onClick={() => setActiveSubTab('pos')}
@@ -752,9 +800,9 @@ export const PosView: React.FC<PosViewProps> = ({
                 : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
             }`}
           >
-            <ShoppingCart className="w-4 h-4" />
+            {isPosReady ? <ShoppingCart className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
             <span>Terminal Kasir POS</span>
-            {cart.length > 0 && (
+            {cart.length > 0 && isPosReady && (
               <span className="bg-white text-orange-600 font-extrabold px-1.5 py-0.2 rounded-full text-[10px]">
                 {cart.length}
               </span>
@@ -777,16 +825,189 @@ export const PosView: React.FC<PosViewProps> = ({
           </button>
         </div>
 
-        <div className="hidden sm:flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+        <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
           <Store className="w-3.5 h-3.5 text-orange-500" />
           <span>Kasir: <strong className="text-slate-800 dark:text-slate-100">{currentUser.nama}</strong></span>
+          {activeShift && (
+            <span
+              className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                isMyShiftActive
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                  : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+              }`}
+            >
+              Shift #{activeShift.shiftKe} • {activeShift.kasirNama}
+            </span>
+          )}
         </div>
       </div>
 
       {activeSubTab === 'pos' ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        !isPosReady ? (
+          /* STRICT POS GATE BLOCKER CARD */
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border-2 border-amber-300 dark:border-amber-800 p-6 sm:p-8 shadow-sm space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-4 border-b border-slate-100 dark:border-slate-800 pb-5">
+              <div className="w-14 h-14 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                <Lock className="w-7 h-7" />
+              </div>
+              <div className="space-y-1 flex-1">
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  <span>POS Kasir Terkunci — {currentBranchName}</span>
+                </div>
+                <h3 className="text-lg sm:text-xl font-black text-slate-800 dark:text-slate-100">
+                  {getPosBlockNotice().title}
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {getPosBlockNotice().message}
+                </p>
+              </div>
+            </div>
+
+            {/* 3 Mandatory Conditions Checklist */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              {/* Step 1: Buka Toko */}
+              <div
+                className={`p-4 rounded-2xl border space-y-2.5 flex flex-col justify-between ${
+                  isTokoBuka
+                    ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800'
+                    : 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800'
+                }`}
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-black text-slate-800 dark:text-slate-100">
+                      1. Buka Toko
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                        isTokoBuka
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-rose-600 text-white'
+                      }`}
+                    >
+                      {isTokoBuka ? 'Buka' : isSudahTutupHariIni ? 'Sudah Tutup' : 'Belum Buka'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {isTokoBuka
+                      ? `Toko ${currentBranchName} sudah buka sejak ${currentBranchState?.jamBuka || '-'}.`
+                      : isSudahTutupHariIni
+                      ? `Toko ${currentBranchName} sudah closing hari ini.`
+                      : 'Toko cabang harus dibuka terlebih dahulu (modal kas laci diinput saat Buka Shift Kasir).'}
+                  </p>
+                </div>
+                {!isTokoBuka && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateToTab('bukaTutup')}
+                    className="w-full py-2 px-3 brand-gradient hover:opacity-95 text-white font-bold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition"
+                  >
+                    <Store className="w-3.5 h-3.5" />
+                    <span>Buka Toko</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Step 2: Absen Masuk */}
+              <div
+                className={`p-4 rounded-2xl border space-y-2.5 flex flex-col justify-between ${
+                  isAbsenToday
+                    ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800'
+                    : 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800'
+                }`}
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-black text-slate-800 dark:text-slate-100">
+                      2. Absen Masuk
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                        isAbsenToday
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-rose-600 text-white'
+                      }`}
+                    >
+                      {isAbsenToday ? 'Aktif' : isAlreadyClockedOut ? 'Sudah Pulang' : 'Belum Absen'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {isAbsenToday
+                      ? `Absen masuk tercatat atas nama ${currentUser.nama}.`
+                      : isAlreadyClockedOut
+                      ? 'Anda sudah mencatat Absen Pulang hari ini.'
+                      : 'Setelah toko BUKA, kasir wajib melakukan Absen Masuk terlebih dahulu.'}
+                  </p>
+                </div>
+                {!isAbsenToday && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateToTab('absensi')}
+                    className="w-full py-2 px-3 bg-slate-900 dark:bg-orange-600 hover:opacity-90 text-white font-bold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition"
+                  >
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>Ke Menu Absensi</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Step 3: Buka Shift Kasir */}
+              <div
+                className={`p-4 rounded-2xl border space-y-2.5 flex flex-col justify-between ${
+                  isMyShiftActive
+                    ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800'
+                    : 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800'
+                }`}
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-black text-slate-800 dark:text-slate-100">
+                      3. Shift Kasir
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                        isMyShiftActive
+                          ? 'bg-emerald-600 text-white'
+                          : isOtherCashierShiftActive
+                          ? 'bg-amber-600 text-white'
+                          : 'bg-rose-600 text-white'
+                      }`}
+                    >
+                      {isMyShiftActive
+                        ? `Shift #${activeShift?.shiftKe}`
+                        : isOtherCashierShiftActive
+                        ? `Shift #${activeShift?.shiftKe} (${activeShift?.kasirNama})`
+                        : 'Belum Buka'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {isMyShiftActive
+                      ? `Shift #${activeShift?.shiftKe} aktif atas nama Anda.`
+                      : isOtherCashierShiftActive
+                      ? `Shift #${activeShift?.shiftKe} masih dipegang ${activeShift?.kasirNama}. Tutup shift tersebut dulu sebelum Buka Shift Anda.`
+                      : isShiftOpen
+                      ? 'Shift aktif tercatat.'
+                      : 'Klik Buka Shift Kasir agar transaksi dan laci tercatat per kasir.'}
+                  </p>
+                </div>
+                {!isMyShiftActive && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateToTab('bukaTutup')}
+                    className="w-full py-2 px-3 bg-orange-600 hover:bg-orange-700 text-white font-bold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition"
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span>{isOtherCashierShiftActive ? 'Kelola Ganti Shift' : 'Buka Shift Kasir'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : (
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
           {/* LEFT: Menu Catalog Grid (Col 7) */}
-          <div className="lg:col-span-7 space-y-4">
+          <div className="md:col-span-7 space-y-4">
             {/* Search & Category Filter */}
             <div className="bg-white dark:bg-slate-900 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3">
               <div className="relative">
@@ -941,7 +1162,7 @@ export const PosView: React.FC<PosViewProps> = ({
           </div>
 
           {/* RIGHT: Cart & Checkout (Col 5) */}
-          <div className="lg:col-span-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm space-y-4 sticky top-20">
+          <div className="md:col-span-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm space-y-4 md:sticky md:top-20 md:max-h-[calc(100dvh-6rem)] md:overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2">
                 <ShoppingCart className="w-4 h-4 text-orange-600 dark:text-orange-400" />
@@ -1723,6 +1944,7 @@ export const PosView: React.FC<PosViewProps> = ({
             )}
           </div>
         </div>
+        )
       ) : (
         /* TAB: RIWAYAT TRANSAKSI & RETUR */
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-4">
@@ -1854,7 +2076,7 @@ export const PosView: React.FC<PosViewProps> = ({
       {/* MODAL: Payment Success & Print Prompt */}
       {showPaymentSuccessModal && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-sm w-full p-6 text-center space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-200 max-h-[92vh] overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-sm w-full p-6 text-center space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-200 max-h-[92dvh] overflow-y-auto">
             <div className="w-16 h-16 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 rounded-full mx-auto flex items-center justify-center">
               <Check className="w-8 h-8 stroke-[3]" />
             </div>
@@ -2087,7 +2309,7 @@ export const PosView: React.FC<PosViewProps> = ({
                     }}
                     className="flex-1 py-2 px-3 bg-slate-900 dark:bg-slate-700 hover:bg-black dark:hover:bg-slate-600 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer transition shadow-sm"
                   >
-                    <span>Buka Menu Pesanan</span>
+                    <span>Buka Pesanan</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 )}
@@ -2108,7 +2330,7 @@ export const PosView: React.FC<PosViewProps> = ({
       {/* MODAL: QRIS Display */}
       {showQrisModal && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-sm w-full p-6 text-center space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-sm w-full p-6 text-center space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2">
               <h3 className="font-bold text-slate-800 dark:text-slate-100 text-sm">
                 QRIS {brandName.toUpperCase()}
@@ -2155,7 +2377,7 @@ export const PosView: React.FC<PosViewProps> = ({
       {/* MODAL: Retur Transaksi Confirmation */}
       {returTarget && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center gap-2.5 text-rose-600 dark:text-rose-400">
               <RotateCcw className="w-5 h-5" />
               <h3 className="font-black text-slate-800 dark:text-slate-100 text-base">
@@ -2204,7 +2426,7 @@ export const PosView: React.FC<PosViewProps> = ({
       {/* MODAL: In-App Notice (Replaces browser alert()) */}
       {posNotice && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-700 text-xs">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-700 text-xs max-h-[92dvh] overflow-y-auto">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
                 <AlertCircle className="w-5 h-5" />
@@ -2234,7 +2456,7 @@ export const PosView: React.FC<PosViewProps> = ({
       {/* MODAL: Konfirmasi Pengantaran Delivery Gabungan (Replaces browser confirm()) */}
       {pendingDeliveryConfirm && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-700 text-xs">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-700 text-xs max-h-[92dvh] overflow-y-auto">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
                 <Truck className="w-5 h-5" />
