@@ -35,6 +35,7 @@ import {
   getActiveShiftForBranch,
 } from '../utils/branchHelper';
 import { DEFAULT_BUSINESS_NAME, DEFAULT_LOGO_URL } from '../utils/theme';
+import { GrafikOmsetHarianCard, ContohGrafikMode } from './GrafikOmsetHarianCard';
 
 interface DashboardViewProps {
   currentUser: Karyawan;
@@ -48,6 +49,8 @@ interface DashboardViewProps {
   dataCabangList?: DataCabang[];
   appSettings?: AppSettings;
   onOpenResetModal?: () => void;
+  contohGrafikMode?: ContohGrafikMode;
+  onChangeContohGrafikMode?: (mode: ContohGrafikMode) => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -62,6 +65,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   dataCabangList = [],
   appSettings,
   onOpenResetModal,
+  contohGrafikMode = 'auto',
+  onChangeContohGrafikMode,
 }) => {
   const brandName = (appSettings?.namaUsaha || DEFAULT_BUSINESS_NAME).trim() || DEFAULT_BUSINESS_NAME;
   const brandLogoUrl = appSettings?.logoUrl || DEFAULT_LOGO_URL;
@@ -431,6 +436,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             })}
           </div>
         </div>
+      )}
+
+      {/* Grafik Batangan Omset Harian (Contoh & Live Monitoring Owner / DC Pusat) */}
+      {isDcPusat && (
+        <GrafikOmsetHarianCard
+          transaksiList={transaksiList}
+          dataCabangList={dataCabangList}
+          branchFilter="Semua"
+          contohGrafikMode={contohGrafikMode}
+          onChangeContohGrafikMode={onChangeContohGrafikMode}
+          onNavigateToPengaturan={() => setActiveTab('pengaturan')}
+        />
       )}
 
       {/* Alert Tables in Dashboard */}

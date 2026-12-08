@@ -295,10 +295,10 @@ export const ResetTotalModal: React.FC<ResetTotalModalProps> = ({
   }> = [
     {
       key: 'pesanan',
-      title: '1. Pesanan',
+      title: '1. Pesanan & Grafik Omset',
       count: counts.pesanan,
       badgeUnit: 'Data',
-      collections: 'transaksi, orders, pesanan',
+      collections: 'transaksi, orders, pesanan + reset contoh grafik omset',
       icon: <ShoppingBag className="w-4 h-4" />,
     },
     {
@@ -343,10 +343,10 @@ export const ResetTotalModal: React.FC<ResetTotalModalProps> = ({
     },
     {
       key: 'laporan',
-      title: '7. Laporan',
+      title: '7. Laporan & Grafik',
       count: counts.laporan,
       badgeUnit: 'Data',
-      collections: 'laporanHarian, auditLog, divoid',
+      collections: 'laporanHarian, auditLog, divoid + reset contoh grafik',
       icon: <FileText className="w-4 h-4" />,
     },
     {

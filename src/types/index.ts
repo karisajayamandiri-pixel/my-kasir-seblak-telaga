@@ -36,6 +36,8 @@ export interface Karyawan {
   status: UserStatus;
   jamMasukJadwal?: string; // Batas jam masuk tepat waktu (HH:mm, default '08:00')
   jamPulangJadwal?: string; // Batas minimal jam absen pulang (HH:mm, default '17:00')
+  namaBank?: string; // Nama Bank / E-Wallet penerima gaji (mis. BCA, BRI, Mandiri, DANA)
+  noRekening?: string; // Nomor rekening karyawan untuk transfer gaji
   createdAt?: string;
 }
 
@@ -57,11 +59,17 @@ export interface ResepItem {
   qtyPakai: number; // jumlah satuan bahan yang dipakai per 1 porsi menu
 }
 
+export interface MenuCategoryItem {
+  id: string;
+  nama: string;
+  deskripsi?: string;
+}
+
 export interface KatalogMenu {
   id: string;
   kode: string; // e.g. 'SB-001'
   nama: string;
-  kategori: 'Seblak Kuah' | 'Seblak Kering' | 'Topping Tambahan' | 'Minuman Segar' | 'Paket Hemat';
+  kategori: string;
   resep: ResepItem[];
   hargaModal: number; // HPP dihitung otomatis sum(qtyPakai * hargaBeli)
   hargaJual: number; // HARGA MENU
@@ -488,6 +496,8 @@ export interface SlipGajiData {
   jabatan: string;
   cabang: string;
   hp?: string;
+  namaBank?: string;
+  noRekening?: string;
   bulan: string; // 'YYYY-MM'
   bulanNama: string; // e.g. 'November 2026'
   hadirCount: number;
@@ -531,6 +541,7 @@ export interface AppSettings {
   modeTampilan: ThemeMode;
   tarifDelivery1Km?: number; // Biaya pengiriman dasar (default: 2500 atau 3000)
   tarifDeliveryPer500m?: number; // Tambahan biaya per 0.5 km (default: 500)
+  kategoriMenu?: MenuCategoryItem[]; // Daftar kategori menu katalog & POS yang dapat ditambah/edit/hapus
   updatedAt?: string;
   updatedBy?: string;
 }

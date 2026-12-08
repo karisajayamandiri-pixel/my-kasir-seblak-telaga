@@ -395,6 +395,7 @@ export const AbsensiView: React.FC<AbsensiViewProps> = ({
 *NIK:* ${slipData.nik || '-'}
 *Jabatan:* ${slipData.jabatan}
 *Penempatan Cabang:* ${slipData.cabang}
+*No. Rekening:* ${slipData.noRekening ? `${slipData.namaBank ? `${slipData.namaBank} - ` : ''}${slipData.noRekening}` : '-'}
 *Periode:* ${slipData.bulanNama}
 ----------------------------------------
 *1. REKAP KEHADIRAN:*
@@ -2603,6 +2604,8 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
                               jabatan: emp.jabatan,
                               cabang: getBranchName(emp.cabang_id || emp.cabang, dataCabangList) || emp.cabang,
                               hp: emp.hp,
+                              namaBank: emp.namaBank,
+                              noRekening: emp.noRekening,
                               bulan: laporanBulan,
                               bulanNama,
                               hadirCount,

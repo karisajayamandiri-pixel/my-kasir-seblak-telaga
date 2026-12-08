@@ -31,6 +31,7 @@ import { formatRupiah, getTodayStr } from '../utils/storage';
 import { getBranchName, getStoreBranchNames, isPusatBranch } from '../utils/branchHelper';
 import { DEFAULT_BUSINESS_NAME } from '../utils/theme';
 import { BottomSheetPicker, BottomSheetPickerTrigger } from './BottomSheetPicker';
+import { GrafikOmsetHarianCard, ContohGrafikMode } from './GrafikOmsetHarianCard';
 
 interface LaporanViewProps {
   currentUser?: Karyawan | null;
@@ -45,6 +46,9 @@ interface LaporanViewProps {
   dataCabangList?: DataCabang[];
   appSettings?: AppSettings;
   onOpenPrintModal: (type: any, data?: any) => void;
+  contohGrafikMode?: ContohGrafikMode;
+  onChangeContohGrafikMode?: (mode: ContohGrafikMode) => void;
+  onNavigateToPengaturan?: () => void;
 }
 
 export const LaporanView: React.FC<LaporanViewProps> = ({
@@ -60,6 +64,9 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
   dataCabangList = [],
   appSettings,
   onOpenPrintModal,
+  contohGrafikMode = 'auto',
+  onChangeContohGrafikMode,
+  onNavigateToPengaturan,
 }) => {
   const brandName = appSettings?.namaUsaha || DEFAULT_BUSINESS_NAME;
   const today = getTodayStr();
@@ -202,7 +209,6 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
     .slice(0, 7);
 
   const maxTopQty = Math.max(...topSellingMenu.map((m) => m.qty), 1);
-  const maxDayOmzet = Math.max(...monthlyDates.map((d) => monthlyGrouped[d].omzet), 1);
 
   // 4. LAPORAN STOK MENIPIS (DC + CABANG untuk pusat/owner, khusus cabang sendiri untuk cabang)
   const lowStockList: {
@@ -1004,60 +1010,17 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
       {/* 3. VIEW GRAFIK BATANG OMZET & MENU TERLARIS */}
       {activeSubTab === 'grafik' && (
         <div className="space-y-6">
-          {/* Grafik Batang Omzet Harian */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-bold text-slate-800 dark:text-slate-100 text-sm flex items-center gap-2">
-                  <BarChart2 className="w-4 h-4 text-orange-600 dark:text-orange-400" />
-                  Grafik Batang Penjualan Omzet Harian ({filterBulan})
-                </h3>
-                <p className="text-[11px] text-slate-400">
-                  Perbandingan tren omzet penjualan setiap tanggal
-                </p>
-              </div>
-            </div>
-
-            {monthlyDates.length === 0 ? (
-              <div className="py-12 text-center text-slate-400 text-xs">
-                Belum ada data penjualan untuk menampilkan grafik bulan ini.
-              </div>
-            ) : (
-              <div className="space-y-2 pt-4">
-                <div className="flex items-end gap-3 h-48 border-b border-slate-200 dark:border-slate-700 pb-2 px-2 overflow-x-auto">
-                  {monthlyDates.map((date) => {
-                    const row = monthlyGrouped[date];
-                    const heightPercent = Math.max(8, (row.omzet / maxDayOmzet) * 100);
-                    return (
-                      <div
-                        key={date}
-                        className="flex-1 min-w-[50px] flex flex-col items-center gap-1 group relative"
-                      >
-                        {/* Tooltip on hover */}
-                        <div className="opacity-0 group-hover:opacity-100 transition absolute -top-10 bg-slate-900 dark:bg-slate-700 text-white text-[10px] px-2 py-1 rounded shadow pointer-events-none whitespace-nowrap z-10">
-                          {formatRupiah(row.omzet)} ({row.count} trx)
-                        </div>
-
-                        {/* Bar */}
-                        <div
-                          style={{ height: `${heightPercent}%` }}
-                          className="w-full max-w-[36px] bg-gradient-to-t from-orange-600 to-amber-500 rounded-t-lg transition-all duration-300 group-hover:from-orange-700 group-hover:to-amber-600"
-                        />
-
-                        {/* Date label */}
-                        <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
-                          {date.slice(8)}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="text-right text-[10px] text-slate-400">
-                  *Angka pada sumbu X adalah tanggal hari
-                </div>
-              </div>
-            )}
-          </div>
+          {/* Grafik Batangan Omset Harian (Dengan Contoh Simulasi & Integrasi Pengaturan Reset) */}
+          <GrafikOmsetHarianCard
+            transaksiList={transaksiList}
+            dataCabangList={dataCabangList}
+            branchFilter={effectiveCabang}
+            selectedMonth={filterBulan}
+            contohGrafikMode={contohGrafikMode}
+            onChangeContohGrafikMode={onChangeContohGrafikMode}
+            onNavigateToPengaturan={onNavigateToPengaturan}
+            title={`Grafik Batang Penjualan Omzet Harian (${filterBulan})`}
+          />
 
           {/* Grafik Batang Menu Terlaris */}
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-4">

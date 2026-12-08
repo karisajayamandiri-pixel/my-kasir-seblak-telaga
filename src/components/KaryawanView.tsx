@@ -12,6 +12,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  Landmark,
 } from 'lucide-react';
 import { Karyawan, Cabang, Jabatan, UserStatus, DataCabang } from '../types';
 import { getBranchName } from '../utils/branchHelper';
@@ -58,6 +59,8 @@ export const KaryawanView: React.FC<KaryawanViewProps> = ({
   const [status, setStatus] = useState<UserStatus>('Aktif');
   const [jamMasukJadwal, setJamMasukJadwal] = useState<string>('08:00');
   const [jamPulangJadwal, setJamPulangJadwal] = useState<string>('17:00');
+  const [namaBank, setNamaBank] = useState<string>('');
+  const [noRekening, setNoRekening] = useState<string>('');
 
   // Pindah Cabang modal state
   const [pindahTarget, setPindahTarget] = useState<Karyawan | null>(null);
@@ -94,6 +97,8 @@ export const KaryawanView: React.FC<KaryawanViewProps> = ({
     setStatus('Aktif');
     setJamMasukJadwal('08:00');
     setJamPulangJadwal('17:00');
+    setNamaBank('');
+    setNoRekening('');
     setShowModal(true);
   };
 
@@ -128,6 +133,8 @@ export const KaryawanView: React.FC<KaryawanViewProps> = ({
     setStatus(k.status);
     setJamMasukJadwal(k.jamMasukJadwal || '08:00');
     setJamPulangJadwal(k.jamPulangJadwal || '17:00');
+    setNamaBank(k.namaBank || '');
+    setNoRekening(k.noRekening || '');
     setShowModal(true);
   };
 
@@ -196,6 +203,8 @@ export const KaryawanView: React.FC<KaryawanViewProps> = ({
         status,
         jamMasukJadwal: cleanJamMasuk,
         jamPulangJadwal: cleanJamPulang,
+        namaBank: namaBank.trim(),
+        noRekening: noRekening.trim(),
       });
       setKaryawanNotice(`Data karyawan ${nama.trim()} berhasil diperbarui.`);
     } else {
@@ -212,6 +221,8 @@ export const KaryawanView: React.FC<KaryawanViewProps> = ({
         status,
         jamMasukJadwal: cleanJamMasuk,
         jamPulangJadwal: cleanJamPulang,
+        namaBank: namaBank.trim(),
+        noRekening: noRekening.trim(),
         createdAt: new Date().toISOString().split('T')[0],
       };
       onAddKaryawan(newK);
@@ -246,6 +257,8 @@ export const KaryawanView: React.FC<KaryawanViewProps> = ({
       (k.nama || '').toLowerCase().includes(q) ||
       (k.username || '').toLowerCase().includes(q) ||
       (k.nik || '').toLowerCase().includes(q) ||
+      (k.noRekening || '').toLowerCase().includes(q) ||
+      (k.namaBank || '').toLowerCase().includes(q) ||
       (k.hp || '').includes(search);
     return matchCabang && matchSearch;
   });
@@ -308,7 +321,7 @@ export const KaryawanView: React.FC<KaryawanViewProps> = ({
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
             <input
               type="text"
-              placeholder="Cari NIK, nama, username, atau HP..."
+              placeholder="Cari NIK, nama, no. rekening, username, atau HP..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500 font-semibold"
@@ -352,6 +365,7 @@ export const KaryawanView: React.FC<KaryawanViewProps> = ({
                 <th className="py-3 px-3">NIK</th>
                 <th className="py-3 px-3">Nama Karyawan</th>
                 <th className="py-3 px-3">Kontak & Alamat</th>
+                <th className="py-3 px-3">No. Rekening</th>
                 <th className="py-3 px-3">Cabang Tugas</th>
                 <th className="py-3 px-3">Jabatan</th>
                 <th className="py-3 px-3">Jadwal Kerja</th>
@@ -382,6 +396,20 @@ export const KaryawanView: React.FC<KaryawanViewProps> = ({
                     <div className="text-[10px] text-slate-400 line-clamp-1">
                       {k.alamat || '-'}
                     </div>
+                  </td>
+                  <td className="py-3 px-3 whitespace-nowrap">
+                    {k.noRekening ? (
+                      <div>
+                        <span className="inline-block px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10px] font-extrabold mr-1">
+                          {k.namaBank || 'Bank'}
+                        </span>
+                        <span className="font-mono font-bold text-slate-800 dark:text-slate-100 tabular-nums">
+                          {k.noRekening}
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="text-[11px] text-slate-400 italic">Belum diisi</span>
+                    )}
                   </td>
                   <td className="py-3 px-3">
                     <span className="font-extrabold text-orange-800 dark:text-orange-300 bg-orange-50 dark:bg-orange-950/50 border border-orange-200 dark:border-orange-800 px-2 py-0.5 rounded text-[11px] whitespace-nowrap">
@@ -584,6 +612,53 @@ export const KaryawanView: React.FC<KaryawanViewProps> = ({
                   onChange={(e) => setAlamat(e.target.value)}
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-800 dark:text-slate-100"
                 />
+              </div>
+
+              {/* Nomor Rekening Karyawan (Untuk Pembayaran Gaji) */}
+              <div className="p-3 bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-800 rounded-xl space-y-2">
+                <span className="font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5 text-[11px]">
+                  <Landmark className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>Nomor Rekening Karyawan (Transfer Gaji)</span>
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                      Nama Bank / E-Wallet
+                    </label>
+                    <input
+                      type="text"
+                      list="karyawan-bank-options"
+                      placeholder="Contoh: BCA, BRI, Mandiri, DANA"
+                      value={namaBank}
+                      onChange={(e) => setNamaBank(e.target.value)}
+                      className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 rounded-lg font-bold text-slate-800 dark:text-slate-100"
+                    />
+                    <datalist id="karyawan-bank-options">
+                      <option value="BCA" />
+                      <option value="BRI" />
+                      <option value="Mandiri" />
+                      <option value="BNI" />
+                      <option value="BSI" />
+                      <option value="SeaBank" />
+                      <option value="DANA" />
+                      <option value="GoPay" />
+                      <option value="OVO" />
+                    </datalist>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                      Nomor Rekening
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="Contoh: 1780554121"
+                      value={noRekening}
+                      onChange={(e) => setNoRekening(e.target.value)}
+                      className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 rounded-lg font-mono font-bold text-slate-800 dark:text-slate-100 tabular-nums"
+                    />
+                  </div>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

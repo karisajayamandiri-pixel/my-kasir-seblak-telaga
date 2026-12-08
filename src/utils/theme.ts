@@ -1,8 +1,42 @@
-import { AppSettings, ThemeColorId } from '../types';
+import { AppSettings, MenuCategoryItem, ThemeColorId } from '../types';
 
 export const DEFAULT_BUSINESS_NAME = 'TELAGA WARNA';
 export const DEFAULT_TAGLINE = 'Pedas Gurih Bikin Nagih';
 export const DEFAULT_LOGO_URL = '/assets/logo-telaga-warna.png';
+
+export const DEFAULT_MENU_CATEGORIES: MenuCategoryItem[] = [
+  { id: 'cat-seblak-kuah', nama: 'Seblak Kuah', deskripsi: 'Menu kuah gurih & pedas nampol' },
+  { id: 'cat-seblak-kering', nama: 'Seblak Kering', deskripsi: 'Menu seblak goreng rempah renyah' },
+  { id: 'cat-topping-tambahan', nama: 'Topping Tambahan', deskripsi: 'Pilihan aneka isian dan topping' },
+  { id: 'cat-minuman-segar', nama: 'Minuman Segar', deskripsi: 'Es teh, jus, dan pelepas dahaga' },
+  { id: 'cat-paket-hemat', nama: 'Paket Hemat', deskripsi: 'Bundling makan + minum hemat' },
+];
+
+export function normalizeMenuCategories(raw?: Array<Partial<MenuCategoryItem> | string> | null): MenuCategoryItem[] {
+  if (!Array.isArray(raw)) {
+    return DEFAULT_MENU_CATEGORIES.map((c) => ({ ...c }));
+  }
+  const seen = new Set<string>();
+  const result: MenuCategoryItem[] = [];
+  raw.forEach((item, idx) => {
+    const nama = (typeof item === 'string' ? item : item?.nama || '').trim();
+    if (!nama) return;
+    const key = nama.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    const id =
+      typeof item === 'object' && item?.id
+        ? item.id
+        : `cat-${key.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || idx}`;
+    const deskripsi = typeof item === 'object' ? (item?.deskripsi || '').trim() : '';
+    result.push({
+      id,
+      nama,
+      ...(deskripsi ? { deskripsi } : {}),
+    });
+  });
+  return result.length > 0 ? result : DEFAULT_MENU_CATEGORIES.map((c) => ({ ...c }));
+}
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   id: 'branding',
@@ -13,6 +47,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   modeTampilan: 'light',
   tarifDelivery1Km: 2500,
   tarifDeliveryPer500m: 500,
+  kategoriMenu: DEFAULT_MENU_CATEGORIES,
 };
 
 export interface ThemePresetDefinition {
@@ -170,6 +205,7 @@ export function normalizeAppSettings(raw?: Partial<AppSettings> | null): AppSett
     modeTampilan: raw?.modeTampilan === 'dark' ? 'dark' : 'light',
     tarifDelivery1Km: !isNaN(baseTarif1Km) && baseTarif1Km >= 0 ? baseTarif1Km : 2500,
     tarifDeliveryPer500m: !isNaN(step500m) && step500m >= 0 ? step500m : 500,
+    kategoriMenu: normalizeMenuCategories(raw?.kategoriMenu),
     updatedAt: raw?.updatedAt,
     updatedBy: raw?.updatedBy,
   };

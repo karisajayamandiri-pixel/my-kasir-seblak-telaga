@@ -21,6 +21,7 @@ export const STORAGE_KEYS = {
   APP_SETTINGS: 'seblak_app_settings',
   MANIFEST_SETTINGS: 'seblak_manifest_settings',
   SETORAN_TOKO: 'seblak_setoran_toko',
+  CONTOH_GRAFIK_OMSET: 'seblak_contoh_grafik_omset',
 };
 
 export function loadFromStorage<T>(key: string, defaultValue: T): T {
@@ -49,6 +50,15 @@ export function formatRupiah(amount: number | undefined | null): string {
 
 export function getTodayStr(): string {
   const d = new Date();
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function getRelativeDateStr(offsetDays: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');

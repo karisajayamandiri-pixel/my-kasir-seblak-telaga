@@ -54,7 +54,7 @@ import {
   INITIAL_BAHAN_BAKU,
   INITIAL_STOK_CABANG,
   INITIAL_TOKO_STATE,
-  INITIAL_TRANSAKSI,
+  buildInitialTransaksi,
   INITIAL_PERMINTAAN,
   INITIAL_SURAT_JALAN,
   INITIAL_ABSENSI,
@@ -158,8 +158,8 @@ export async function resetToDemoDataInFirestore(callerEmail?: string): Promise<
       batch.set(ref, sanitizeForFirestore({ cabang: cabangName, ...state, isDemo: true }));
     });
 
-    // 7. Transaksi
-    INITIAL_TRANSAKSI.forEach((t) => {
+    // 7. Transaksi (generated fresh relative to today)
+    buildInitialTransaksi().forEach((t) => {
       const ref = doc(db, FIRESTORE_COLLECTIONS.TRANSAKSI, t.id);
       batch.set(ref, sanitizeForFirestore({ ...t, isDemo: true }));
     });

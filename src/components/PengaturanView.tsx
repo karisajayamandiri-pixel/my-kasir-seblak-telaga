@@ -23,7 +23,9 @@ import {
   Smartphone,
   Sparkles,
   Download,
+  BarChart2,
 } from 'lucide-react';
+import { ContohGrafikMode } from './GrafikOmsetHarianCard';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import {
   Karyawan,
@@ -76,6 +78,8 @@ interface PengaturanViewProps {
   onUpdateCabang?: (cabang: DataCabang) => void;
   onManualResetSuccess?: () => void;
   onOpenResetModal?: () => void;
+  contohGrafikMode?: ContohGrafikMode;
+  onChangeContohGrafikMode?: (mode: ContohGrafikMode) => void;
 }
 
 export const PengaturanView: React.FC<PengaturanViewProps> = ({
@@ -91,6 +95,8 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
   onUpdateCabang,
   onManualResetSuccess,
   onOpenResetModal,
+  contohGrafikMode = 'auto',
+  onChangeContohGrafikMode,
 }) => {
   const isOwner = (currentUser.jabatan || '').trim().toLowerCase() === 'owner';
   const effectiveEmail = currentUser.email || (isOwner ? OWNER_EMAIL : '');
@@ -376,6 +382,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
     try {
       const res = await resetToDemoDataInFirestore(effectiveEmail);
       if (res.success) {
+        if (onChangeContohGrafikMode) onChangeContohGrafikMode('auto');
         setStatusMessage({
           type: 'success',
           text: 'Data demo (dengan penanda isDemo=true) berhasil di-reset ke Firebase Firestore. Hanya Owner yang dapat menghapus data ini.',
@@ -1800,6 +1807,66 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
             </p>
           </div>
         </div>
+
+        {/* Pengaturan Reset Contoh Grafik Batangan Omset Harian */}
+        {onChangeContohGrafikMode && (
+          <div className="bg-white/90 dark:bg-slate-900/90 border border-red-200 dark:border-red-900/70 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="text-xs font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <BarChart2 className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0" />
+                <span>Contoh Grafik Batangan Omset Harian</span>
+                <span
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
+                    contohGrafikMode === 'reset'
+                      ? 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                      : contohGrafikMode === 'sample'
+                      ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                      : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                  }`}
+                >
+                  {contohGrafikMode === 'reset'
+                    ? 'Direset (0)'
+                    : contohGrafikMode === 'sample'
+                    ? 'Contoh Aktif'
+                    : 'Otomatis'}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                Reset contoh grafik omset harian ke 0 (kosong), atau muat ulang contoh simulasi 7 hari agar Owner bisa mempelajarinya lagi.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeContohGrafikMode('reset');
+                  showSuccessToast(
+                    'Contoh Grafik Direset',
+                    'Grafik batangan omset harian direset ke 0 (kosong).'
+                  );
+                }}
+                className="px-3 py-2 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer transition"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Reset Contoh Grafik (0)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeContohGrafikMode('sample');
+                  showSuccessToast(
+                    'Contoh Grafik Dimuat',
+                    'Contoh grafik batangan omset harian 7 hari aktif kembali di Dashboard & Laporan.'
+                  );
+                }}
+                className="px-3 py-2 bg-orange-600 hover:bg-orange-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer transition shadow-xs"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Muat Ulang Contoh Grafik</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="pt-2 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-t border-red-200 dark:border-red-900/60">
           <div className="text-[11px] text-red-700 dark:text-red-300 font-semibold space-y-0.5">

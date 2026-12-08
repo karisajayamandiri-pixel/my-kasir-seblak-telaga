@@ -8,6 +8,7 @@ import {
   Karyawan,
   BahanBaku,
   KatalogMenu,
+  MenuCategoryItem,
   StokCabangMap,
   Transaksi,
   PermintaanBarang,
@@ -117,6 +118,7 @@ import { PengaturanView } from './components/PengaturanView';
 import { SetoranTokoView } from './components/SetoranTokoView';
 import { PrintModal, PrintDocumentType } from './components/PrintModal';
 import { ResetTotalModal } from './components/ResetTotalModal';
+import { ContohGrafikMode } from './components/GrafikOmsetHarianCard';
 import { RotateCcw, AlertTriangle, LogOut, CheckCircle, X } from 'lucide-react';
 import { getBranchName, getBranchId, getTokoStateForBranch } from './utils/branchHelper';
 
@@ -286,6 +288,14 @@ export default function App() {
   // Full Reset Modal State (Owner Total Reset)
   const [showFullResetModal, setShowFullResetModal] = useState(false);
   const [resetToastMessage, setResetToastMessage] = useState<string | null>(null);
+  const [contohGrafikMode, setContohGrafikMode] = useState<ContohGrafikMode>(() => {
+    const saved = loadFromStorage<string>(STORAGE_KEYS.CONTOH_GRAFIK_OMSET, 'auto');
+    return saved === 'sample' || saved === 'reset' ? saved : 'auto';
+  });
+  const handleChangeContohGrafikMode = (mode: ContohGrafikMode) => {
+    setContohGrafikMode(mode);
+    saveToStorage(STORAGE_KEYS.CONTOH_GRAFIK_OMSET, mode);
+  };
   const [appToast, setAppToast] = useState<{ type: 'error' | 'success' | 'info'; message: string } | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -1863,6 +1873,35 @@ export default function App() {
     firestoreDeleteKatalog(id);
   };
 
+  // Menu Categories CRUD Handler (persisted in appSettings.kategoriMenu + cascade to KatalogMenu)
+  const handleSaveMenuCategories = async (
+    nextCategories: MenuCategoryItem[],
+    cascade?: { oldName: string; newName: string }
+  ) => {
+    await handleSaveAppSettings({
+      ...appSettings,
+      kategoriMenu: nextCategories,
+    });
+
+    if (cascade && cascade.oldName && cascade.newName && cascade.oldName !== cascade.newName) {
+      const oldLower = cascade.oldName.trim().toLowerCase();
+      const updatedItems: KatalogMenu[] = [];
+      setKatalogList((prev) =>
+        prev.map((item) => {
+          if ((item.kategori || '').trim().toLowerCase() === oldLower) {
+            const updated = { ...item, kategori: cascade.newName };
+            updatedItems.push(updated);
+            return updated;
+          }
+          return item;
+        })
+      );
+      updatedItems.forEach((updated) => {
+        firestoreSaveKatalog(updated);
+      });
+    }
+  };
+
   // Quick toggle menu visibility per branch (menu_cabang table)
   const handleToggleMenuCabang = (menuId: string, cabangId: string, isTampil: boolean) => {
     const docId = `${menuId}_${cabangId}`;
@@ -1972,6 +2011,7 @@ export default function App() {
       if (options.pesanan) {
         setTransaksiList([]);
         saveToStorage(STORAGE_KEYS.TRANSAKSI, []);
+        handleChangeContohGrafikMode('reset');
       }
 
       // 2. Pengeluaran Toko
@@ -2012,6 +2052,7 @@ export default function App() {
         setAuditLogList([]);
         saveToStorage(STORAGE_KEYS.LAPORAN_HARIAN, []);
         saveToStorage(STORAGE_KEYS.AUDIT_LOG, []);
+        handleChangeContohGrafikMode('reset');
       }
 
       // 8. Bahan Baku & DC
@@ -2073,6 +2114,7 @@ export default function App() {
     try {
       const res = await resetToDemoDataInFirestore(userEmail);
       if (res.success) {
+        handleChangeContohGrafikMode('auto');
         setFooterResetMsg({
           type: 'success',
           text: 'Data demo (dengan isDemo: true) berhasil di-reset ke Firestore.',
@@ -2201,6 +2243,8 @@ export default function App() {
             dataCabangList={dataCabangList}
             appSettings={appSettings}
             onOpenResetModal={handleOpenFullResetModal}
+            contohGrafikMode={contohGrafikMode}
+            onChangeContohGrafikMode={handleChangeContohGrafikMode}
           />
         )}
 
@@ -2260,6 +2304,7 @@ export default function App() {
             onNavigateToPos={() => setActiveTab('pos')}
             tokoState={tokoState}
             appSettings={appSettings}
+            onSaveMenuCategories={handleSaveMenuCategories}
           />
         )}
 
@@ -2441,6 +2486,9 @@ export default function App() {
             dataCabangList={dataCabangList}
             onOpenPrintModal={openPrintModal}
             appSettings={appSettings}
+            contohGrafikMode={contohGrafikMode}
+            onChangeContohGrafikMode={handleChangeContohGrafikMode}
+            onNavigateToPengaturan={() => setActiveTab('pengaturan')}
           />
         )}
 
@@ -2460,9 +2508,11 @@ export default function App() {
             onSaveManifestSettings={handleSaveManifestSettings}
             onUpdateCabang={handleUpdateCabang}
             onManualResetSuccess={() => {
-              // demo reset completed
+              handleChangeContohGrafikMode('auto');
             }}
             onOpenResetModal={handleOpenFullResetModal}
+            contohGrafikMode={contohGrafikMode}
+            onChangeContohGrafikMode={handleChangeContohGrafikMode}
           />
         )}
       </main>

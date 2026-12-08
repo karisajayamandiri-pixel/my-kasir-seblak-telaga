@@ -67,7 +67,7 @@ import {
   getActiveShiftForBranch,
   isShiftOpenForBranch,
 } from '../utils/branchHelper';
-import { DEFAULT_BUSINESS_NAME } from '../utils/theme';
+import { DEFAULT_BUSINESS_NAME, normalizeMenuCategories } from '../utils/theme';
 
 interface PosViewProps {
   currentUser: Karyawan;
@@ -259,15 +259,26 @@ export const PosView: React.FC<PosViewProps> = ({
   const [returTarget, setReturTarget] = useState<Transaksi | null>(null);
   const [alasanRetur, setAlasanRetur] = useState<string>('');
 
-  // Categories
-  const categories = [
-    'Semua',
-    'Seblak Kuah',
-    'Seblak Kering',
-    'Topping Tambahan',
-    'Minuman Segar',
-    'Paket Hemat',
-  ];
+  // Dynamic categories from appSettings + any extra categories used by existing menu items
+  const configuredCategories = normalizeMenuCategories(appSettings?.kategoriMenu);
+  const categories = useMemo(() => {
+    const names = configuredCategories.map((c) => c.nama);
+    const seen = new Set(names.map((n) => n.toLowerCase()));
+    katalogList.forEach((item) => {
+      const kat = (item.kategori || '').trim();
+      if (kat && !seen.has(kat.toLowerCase())) {
+        seen.add(kat.toLowerCase());
+        names.push(kat);
+      }
+    });
+    return ['Semua', ...names];
+  }, [configuredCategories, katalogList]);
+
+  useEffect(() => {
+    if (!categories.includes(selectedCategory)) {
+      setSelectedCategory('Semua');
+    }
+  }, [categories, selectedCategory]);
 
   // Filter katalog (mendukung filter per cabang dinamis via menu_cabang / cabang_ids)
   const filteredKatalog = katalogList.filter((item) => {

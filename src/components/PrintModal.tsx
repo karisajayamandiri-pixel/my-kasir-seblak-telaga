@@ -1259,6 +1259,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                     <th className="border border-black p-2">NIK</th>
                     <th className="border border-black p-2">Nama Lengkap</th>
                     <th className="border border-black p-2">No. HP</th>
+                    <th className="border border-black p-2">No. Rekening</th>
                     <th className="border border-black p-2">Alamat</th>
                     <th className="border border-black p-2">Cabang Tugas</th>
                     <th className="border border-black p-2">Jabatan</th>
@@ -1273,6 +1274,9 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                       <td className="border border-black p-2 font-mono font-bold">{k.nik || '-'}</td>
                       <td className="border border-black p-2 font-bold">{k.nama}</td>
                       <td className="border border-black p-2">{k.hp}</td>
+                      <td className="border border-black p-2 font-mono">
+                        {k.noRekening ? `${k.namaBank ? `${k.namaBank} ` : ''}${k.noRekening}` : '-'}
+                      </td>
                       <td className="border border-black p-2 text-[10px]">{k.alamat}</td>
                       <td className="border border-black p-2 font-bold">{k.cabang}</td>
                       <td className="border border-black p-2">{k.jabatan}</td>
@@ -1604,6 +1608,12 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                   <div className="flex">
                     <span className="w-28 text-slate-500 font-semibold">No. WhatsApp/HP:</span>
                     <span className="font-mono text-slate-800">{data.hp || '-'}</span>
+                  </div>
+                  <div className="flex">
+                    <span className="w-28 text-slate-500 font-semibold">No. Rekening:</span>
+                    <span className="font-mono font-bold text-slate-800">
+                      {data.noRekening ? `${data.namaBank ? `${data.namaBank} • ` : ''}${data.noRekening}` : '-'}
+                    </span>
                   </div>
                   <div className="flex">
                     <span className="w-28 text-slate-500 font-semibold">Status Slip:</span>

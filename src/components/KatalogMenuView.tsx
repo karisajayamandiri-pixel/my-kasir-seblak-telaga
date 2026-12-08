@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Package,
   Plus,
@@ -18,9 +18,11 @@ import {
   Camera,
   Upload,
   Image as ImageIcon,
+  Tag,
 } from 'lucide-react';
 import {
   KatalogMenu,
+  MenuCategoryItem,
   BahanBaku,
   ResepItem,
   Karyawan,
@@ -33,7 +35,7 @@ import {
 } from '../types';
 import { compressImage, formatRupiah, getTodayStr } from '../utils/storage';
 import { getStoreBranches, getBranchName, getTokoStateForBranch, getEffectiveTokoStatus } from '../utils/branchHelper';
-import { DEFAULT_BUSINESS_NAME } from '../utils/theme';
+import { DEFAULT_BUSINESS_NAME, normalizeMenuCategories } from '../utils/theme';
 import { BottomSheetPicker, BottomSheetPickerTrigger } from './BottomSheetPicker';
 
 interface KatalogMenuViewProps {
@@ -51,6 +53,10 @@ interface KatalogMenuViewProps {
   onOpenPrintModal: (type: 'katalog', data?: any) => void;
   onNavigateToPos?: () => void;
   appSettings?: AppSettings;
+  onSaveMenuCategories?: (
+    nextCategories: MenuCategoryItem[],
+    cascade?: { oldName: string; newName: string }
+  ) => void | Promise<void>;
 }
 
 export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
@@ -68,6 +74,7 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
   onOpenPrintModal,
   onNavigateToPos,
   appSettings,
+  onSaveMenuCategories,
 }) => {
   const brandName = appSettings?.namaUsaha || DEFAULT_BUSINESS_NAME;
   const currentBranchName = getBranchName(currentUser.cabang, dataCabangList) || currentUser.cabang;
@@ -110,6 +117,18 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
   const [showPickerMinuman, setShowPickerMinuman] = useState<boolean>(false);
   const [resepPickerRowIndex, setResepPickerRowIndex] = useState<number | null>(null);
 
+  // Menu Category Management Modal states (Tambah, Edit, Hapus Kategori Menu)
+  const [showCategoryModal, setShowCategoryModal] = useState<boolean>(false);
+  const [newCategoryName, setNewCategoryName] = useState<string>('');
+  const [newCategoryDesc, setNewCategoryDesc] = useState<string>('');
+  const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
+  const [editingCategoryName, setEditingCategoryName] = useState<string>('');
+  const [editingCategoryDesc, setEditingCategoryDesc] = useState<string>('');
+  const [deletingCategoryTarget, setDeletingCategoryTarget] = useState<MenuCategoryItem | null>(null);
+  const [deleteMoveToCategory, setDeleteMoveToCategory] = useState<string>('');
+  const [categoryError, setCategoryError] = useState<string | null>(null);
+  const [categorySaving, setCategorySaving] = useState<boolean>(false);
+
   // Active store branches for promo multi-select (excluding DC Pusat)
   const availableStoreBranches = getStoreBranches(dataCabangList);
 
@@ -143,14 +162,190 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
     (item) => item.kategori === 'Minuman Segar' || (item.kategori || '').toLowerCase().includes('minuman')
   );
 
-  const categories = [
-    'Semua',
-    'Seblak Kuah',
-    'Seblak Kering',
-    'Topping Tambahan',
-    'Minuman Segar',
-    'Paket Hemat',
-  ];
+  const configuredCategories = useMemo(
+    () => normalizeMenuCategories(appSettings?.kategoriMenu),
+    [appSettings?.kategoriMenu]
+  );
+
+  const categories = useMemo(() => {
+    const names = configuredCategories.map((c) => c.nama);
+    const seen = new Set(names.map((n) => n.toLowerCase()));
+    katalogList.forEach((item) => {
+      const kat = (item.kategori || '').trim();
+      if (kat && !seen.has(kat.toLowerCase())) {
+        seen.add(kat.toLowerCase());
+        names.push(kat);
+      }
+    });
+    return ['Semua', ...names];
+  }, [configuredCategories, katalogList]);
+
+  useEffect(() => {
+    if (!categories.includes(selectedCategory)) {
+      setSelectedCategory('Semua');
+    }
+  }, [categories, selectedCategory]);
+
+  const pickerCategoryOptions = useMemo(() => {
+    const opts = configuredCategories.map((c) => ({
+      id: c.nama,
+      title: c.nama,
+      subtitle: c.deskripsi || 'Kategori menu katalog',
+    }));
+    if (
+      kategori &&
+      !opts.some((o) => o.id.toLowerCase() === kategori.trim().toLowerCase())
+    ) {
+      opts.push({
+        id: kategori,
+        title: kategori,
+        subtitle: 'Kategori menu aktif',
+      });
+    }
+    return opts;
+  }, [configuredCategories, kategori]);
+
+  const handleOpenCategoryModal = () => {
+    setCategoryError(null);
+    setNewCategoryName('');
+    setNewCategoryDesc('');
+    setEditingCategoryId(null);
+    setDeletingCategoryTarget(null);
+    setShowCategoryModal(true);
+  };
+
+  const handleAddCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isPrivileged || !onSaveMenuCategories) return;
+    setCategoryError(null);
+    const trimmedName = newCategoryName.trim();
+    if (!trimmedName) {
+      setCategoryError('Nama kategori wajib diisi.');
+      return;
+    }
+    if (configuredCategories.some((c) => c.nama.toLowerCase() === trimmedName.toLowerCase())) {
+      setCategoryError(`Kategori "${trimmedName}" sudah ada.`);
+      return;
+    }
+
+    const newItem: MenuCategoryItem = {
+      id: `cat-${Date.now()}`,
+      nama: trimmedName,
+      ...(newCategoryDesc.trim() ? { deskripsi: newCategoryDesc.trim() } : {}),
+    };
+
+    setCategorySaving(true);
+    try {
+      await Promise.resolve(onSaveMenuCategories([...configuredCategories, newItem]));
+      setNewCategoryName('');
+      setNewCategoryDesc('');
+      if (showModal) {
+        setKategori(newItem.nama);
+      }
+    } finally {
+      setCategorySaving(false);
+    }
+  };
+
+  const handleStartEditCategory = (cat: MenuCategoryItem) => {
+    setCategoryError(null);
+    setDeletingCategoryTarget(null);
+    setEditingCategoryId(cat.id);
+    setEditingCategoryName(cat.nama);
+    setEditingCategoryDesc(cat.deskripsi || '');
+  };
+
+  const handleSaveEditCategory = async (cat: MenuCategoryItem) => {
+    if (!isPrivileged || !onSaveMenuCategories) return;
+    setCategoryError(null);
+    const trimmedName = editingCategoryName.trim();
+    if (!trimmedName) {
+      setCategoryError('Nama kategori tidak boleh kosong.');
+      return;
+    }
+    if (
+      configuredCategories.some(
+        (c) => c.id !== cat.id && c.nama.toLowerCase() === trimmedName.toLowerCase()
+      )
+    ) {
+      setCategoryError(`Kategori "${trimmedName}" sudah digunakan.`);
+      return;
+    }
+
+    const nextCategories = configuredCategories.map((c) =>
+      c.id === cat.id
+        ? {
+            ...c,
+            nama: trimmedName,
+            ...(editingCategoryDesc.trim() ? { deskripsi: editingCategoryDesc.trim() } : { deskripsi: undefined }),
+          }
+        : c
+    );
+
+    setCategorySaving(true);
+    try {
+      await Promise.resolve(
+        onSaveMenuCategories(
+          nextCategories,
+          cat.nama !== trimmedName ? { oldName: cat.nama, newName: trimmedName } : undefined
+        )
+      );
+      if (kategori.trim().toLowerCase() === cat.nama.trim().toLowerCase()) {
+        setKategori(trimmedName);
+      }
+      if (selectedCategory.trim().toLowerCase() === cat.nama.trim().toLowerCase()) {
+        setSelectedCategory(trimmedName);
+      }
+      setEditingCategoryId(null);
+    } finally {
+      setCategorySaving(false);
+    }
+  };
+
+  const handleRequestDeleteCategory = (cat: MenuCategoryItem) => {
+    setCategoryError(null);
+    setEditingCategoryId(null);
+    if (configuredCategories.length <= 1) {
+      setCategoryError('Minimal harus tersisa 1 kategori menu.');
+      return;
+    }
+    const remaining = configuredCategories.filter((c) => c.id !== cat.id);
+    setDeletingCategoryTarget(cat);
+    setDeleteMoveToCategory(remaining[0]?.nama || '');
+  };
+
+  const handleConfirmDeleteCategory = async () => {
+    if (!isPrivileged || !onSaveMenuCategories || !deletingCategoryTarget) return;
+    setCategoryError(null);
+    const remaining = configuredCategories.filter((c) => c.id !== deletingCategoryTarget.id);
+    if (remaining.length === 0) {
+      setCategoryError('Minimal harus tersisa 1 kategori menu.');
+      return;
+    }
+    const targetFallback = deleteMoveToCategory || remaining[0].nama;
+    const affectedCount = katalogList.filter(
+      (item) => (item.kategori || '').trim().toLowerCase() === deletingCategoryTarget.nama.trim().toLowerCase()
+    ).length;
+
+    setCategorySaving(true);
+    try {
+      await Promise.resolve(
+        onSaveMenuCategories(
+          remaining,
+          affectedCount > 0 ? { oldName: deletingCategoryTarget.nama, newName: targetFallback } : undefined
+        )
+      );
+      if (kategori.trim().toLowerCase() === deletingCategoryTarget.nama.trim().toLowerCase()) {
+        setKategori(targetFallback);
+      }
+      if (selectedCategory.trim().toLowerCase() === deletingCategoryTarget.nama.trim().toLowerCase()) {
+        setSelectedCategory('Semua');
+      }
+      setDeletingCategoryTarget(null);
+    } finally {
+      setCategorySaving(false);
+    }
+  };
 
   // Calculate HPP dynamically from current recipe rows and master bahan prices
   const calculateHPP = (rows: ResepItem[]): number => {
@@ -199,7 +394,7 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
     const nextNum = katalogList.length + 1;
     setKode(`SB-${String(nextNum).padStart(3, '0')}`);
     setNama('');
-    setKategori('Seblak Kuah');
+    setKategori(configuredCategories[0]?.nama || 'Seblak Kuah');
     setDeskripsi('');
     setResepRows([
       { bahanId: bahanBakuList[0]?.id || '', qtyPakai: 0.05 },
@@ -430,15 +625,25 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
             <span>Cetak Katalog A4</span>
           </button>
 
-          {/* HANYA ROLE OWNER & ADMIN PUSAT YANG BISA MENAMBAH MENU */}
+          {/* HANYA ROLE OWNER & ADMIN PUSAT YANG BISA MENAMBAH MENU & KELOLA KATEGORI */}
           {isPrivileged && (
-            <button
-              onClick={openAdd}
-              className="px-3.5 py-2 brand-gradient hover:opacity-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-sm transition cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>+ Tambah Menu Baru</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={handleOpenCategoryModal}
+                className="px-3.5 py-2 bg-orange-50 hover:bg-orange-100 dark:bg-orange-950/50 dark:hover:bg-orange-950/80 text-orange-700 dark:text-orange-300 border border-orange-200 dark:border-orange-800 font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-xs transition cursor-pointer"
+              >
+                <Tag className="w-4 h-4" />
+                <span>Kelola Kategori</span>
+              </button>
+              <button
+                onClick={openAdd}
+                className="px-3.5 py-2 brand-gradient hover:opacity-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>+ Tambah Menu Baru</span>
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -828,25 +1033,27 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
+                <div className="space-y-1">
                   <BottomSheetPickerTrigger
                     label="Kategori Menu"
                     valueTitle={kategori}
                     onClick={() => setShowPickerKategori(true)}
                   />
+                  <button
+                    type="button"
+                    onClick={handleOpenCategoryModal}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-orange-600 dark:text-orange-400 hover:underline cursor-pointer"
+                  >
+                    <Tag className="w-3 h-3" />
+                    <span>Tambah / Edit / Hapus Kategori</span>
+                  </button>
                   <BottomSheetPicker
                     isOpen={showPickerKategori}
                     onClose={() => setShowPickerKategori(false)}
                     title="Pilih Kategori Menu"
                     selectedId={kategori}
-                    onSelect={(opt) => setKategori(opt.id as any)}
-                    options={[
-                      { id: 'Seblak Kuah', title: 'Seblak Kuah', subtitle: 'Menu kuah gurih & pedas nampol' },
-                      { id: 'Seblak Kering', title: 'Seblak Kering', subtitle: 'Menu seblak goreng rempah renyah' },
-                      { id: 'Topping Tambahan', title: 'Topping Tambahan', subtitle: 'Pilihan aneka isian dan topping' },
-                      { id: 'Minuman Segar', title: 'Minuman Segar', subtitle: 'Es teh, jus, dan pelepas dahaga' },
-                      { id: 'Paket Hemat', title: 'Paket Hemat', subtitle: 'Bundling makan + minum hemat' },
-                    ]}
+                    onSelect={(opt) => setKategori(String(opt.id))}
+                    options={pickerCategoryOptions}
                   />
                 </div>
 
@@ -1406,6 +1613,238 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
                 className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl cursor-pointer"
               >
                 Ya, Hapus Menu
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: Kelola Kategori Menu (Tambah, Edit, Hapus) */}
+      {showCategoryModal && isPrivileged && (
+        <div className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl max-w-lg w-full p-5 shadow-2xl max-h-[90vh] overflow-y-auto space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <Tag className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+                <h3 className="font-black text-slate-800 dark:text-slate-100 text-sm">
+                  Kelola Kategori Menu
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCategoryModal(false)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {categoryError && (
+              <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-semibold">
+                {categoryError}
+              </div>
+            )}
+
+            {/* Form Tambah Kategori Baru */}
+            <form
+              onSubmit={handleAddCategory}
+              className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5"
+            >
+              <div className="font-bold text-slate-700 dark:text-slate-200">
+                Tambah Kategori Baru
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  placeholder="Nama kategori (misal: Seblak Spesial)"
+                  value={newCategoryName}
+                  onChange={(e) => setNewCategoryName(e.target.value)}
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500 font-semibold"
+                />
+                <input
+                  type="text"
+                  placeholder="Deskripsi singkat (opsional)"
+                  value={newCategoryDesc}
+                  onChange={(e) => setNewCategoryDesc(e.target.value)}
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500"
+                />
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={categorySaving}
+                  className="px-3.5 py-1.5 brand-gradient hover:opacity-95 disabled:opacity-50 text-white font-bold rounded-xl flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{categorySaving ? 'Menyimpan...' : 'Tambah Kategori'}</span>
+                </button>
+              </div>
+            </form>
+
+            {/* Daftar Kategori Aktif */}
+            <div className="space-y-2">
+              <div className="font-bold text-slate-700 dark:text-slate-200 flex items-center justify-between">
+                <span>Daftar Kategori ({configuredCategories.length})</span>
+                <span className="text-[10px] font-normal text-slate-400">
+                  Otomatis sinkron ke Katalog &amp; POS Kasir
+                </span>
+              </div>
+
+              <div className="space-y-2 max-h-72 overflow-y-auto pr-0.5">
+                {configuredCategories.map((cat) => {
+                  const usageCount = katalogList.filter(
+                    (item) => (item.kategori || '').trim().toLowerCase() === cat.nama.trim().toLowerCase()
+                  ).length;
+                  const isEditingThis = editingCategoryId === cat.id;
+                  const isDeletingThis = deletingCategoryTarget?.id === cat.id;
+                  const remainingTargets = configuredCategories.filter((c) => c.id !== cat.id);
+
+                  return (
+                    <div
+                      key={cat.id}
+                      className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/40 space-y-2"
+                    >
+                      {isEditingThis ? (
+                        <div className="space-y-2">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <input
+                              type="text"
+                              value={editingCategoryName}
+                              onChange={(e) => setEditingCategoryName(e.target.value)}
+                              placeholder="Nama kategori"
+                              className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-slate-100 rounded-lg font-bold"
+                            />
+                            <input
+                              type="text"
+                              value={editingCategoryDesc}
+                              onChange={(e) => setEditingCategoryDesc(e.target.value)}
+                              placeholder="Deskripsi singkat (opsional)"
+                              className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-slate-100 rounded-lg"
+                            />
+                          </div>
+                          {usageCount > 0 && (
+                            <p className="text-[10px] text-amber-700 dark:text-amber-300">
+                              Mengubah nama kategori akan otomatis memperbarui {usageCount} menu yang memakai kategori ini.
+                            </p>
+                          )}
+                          <div className="flex justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setEditingCategoryId(null)}
+                              className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold cursor-pointer"
+                            >
+                              Batal
+                            </button>
+                            <button
+                              type="button"
+                              disabled={categorySaving}
+                              onClick={() => handleSaveEditCategory(cat)}
+                              className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer flex items-center gap-1"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>Simpan</span>
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-bold text-slate-800 dark:text-slate-100">
+                                {cat.nama}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[10px] font-bold">
+                                {usageCount} menu
+                              </span>
+                            </div>
+                            {cat.deskripsi && (
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                {cat.deskripsi}
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditCategory(cat)}
+                              className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-700 hover:bg-blue-50 dark:hover:bg-blue-950/50 text-slate-600 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+                              title="Edit kategori"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={configuredCategories.length <= 1}
+                              onClick={() => handleRequestDeleteCategory(cat)}
+                              className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-700 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-slate-600 dark:text-slate-200 hover:text-rose-600 dark:hover:text-rose-400 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                              title={configuredCategories.length <= 1 ? 'Minimal 1 kategori' : 'Hapus kategori'}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {isDeletingThis && (
+                        <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 space-y-2">
+                          <div className="font-bold text-rose-800 dark:text-rose-300">
+                            Hapus kategori &ldquo;{cat.nama}&rdquo;?
+                          </div>
+                          {usageCount > 0 && remainingTargets.length > 0 && (
+                            <div className="space-y-1">
+                              <div className="text-[11px] text-rose-700 dark:text-rose-200">
+                                Ada {usageCount} menu pada kategori ini. Pindahkan menu ke kategori:
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {remainingTargets.map((target) => (
+                                  <button
+                                    key={target.id}
+                                    type="button"
+                                    onClick={() => setDeleteMoveToCategory(target.nama)}
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                                      deleteMoveToCategory === target.nama
+                                        ? 'bg-orange-600 text-white'
+                                        : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                                    }`}
+                                  >
+                                    {target.nama}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                          <div className="flex justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setDeletingCategoryTarget(null)}
+                              className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold cursor-pointer"
+                            >
+                              Batal
+                            </button>
+                            <button
+                              type="button"
+                              disabled={categorySaving}
+                              onClick={handleConfirmDeleteCategory}
+                              className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer"
+                            >
+                              {categorySaving ? 'Menghapus...' : 'Ya, Hapus'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setShowCategoryModal(false)}
+                className="px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-xl cursor-pointer"
+              >
+                Tutup
               </button>
             </div>
           </div>

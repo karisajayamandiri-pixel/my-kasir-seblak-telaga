@@ -85,6 +85,8 @@
         "status": { "type": "string", "enum": ["Aktif", "Nonaktif"] },
         "jamMasukJadwal": { "type": "string", "description": "Batas jam masuk tepat waktu karyawan (HH:mm)" },
         "jamPulangJadwal": { "type": "string", "description": "Batas jam absen pulang karyawan (HH:mm)" },
+        "namaBank": { "type": "string", "description": "Nama bank atau e-wallet penerima gaji karyawan" },
+        "noRekening": { "type": "string", "description": "Nomor rekening bank atau e-wallet karyawan" },
         "createdAt": { "type": "string" },
         "updatedAt": { "type": "string" }
       },
@@ -330,6 +332,7 @@
         "modeTampilan": { "type": "string", "enum": ["light", "dark"] },
         "tarifDelivery1Km": { "type": "number" },
         "tarifDeliveryPer500m": { "type": "number" },
+        "kategoriMenu": { "type": "array", "description": "Daftar kategori menu katalog & POS yang dapat dikelola" },
         "updatedAt": { "type": "string" },
         "updatedBy": { "type": "string" }
       },
