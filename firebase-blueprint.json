@@ -18,6 +18,8 @@
         "noRekening": { "type": "string" },
         "atasNama": { "type": "string" },
         "deliveryEnabled": { "type": "boolean", "description": "Mengaktifkan atau menonaktifkan layanan Delivery Order pada cabang ini" },
+        "deliveryJamMulai": { "type": "string", "description": "Jam mulai layanan Delivery Order cabang (HH:mm)" },
+        "deliveryJamSelesai": { "type": "string", "description": "Jam batas akhir layanan Delivery Order cabang (HH:mm)" },
         "jamBuka": { "type": "string", "description": "Jam buka operasional cabang (HH:mm)" },
         "jamTutup": { "type": "string", "description": "Jam tutup operasional cabang (HH:mm)" },
         "updatedAt": { "type": "string" }
@@ -39,6 +41,8 @@
         "noRekening": { "type": "string" },
         "atasNama": { "type": "string" },
         "deliveryEnabled": { "type": "boolean", "description": "Mengaktifkan atau menonaktifkan layanan Delivery Order pada cabang ini" },
+        "deliveryJamMulai": { "type": "string", "description": "Jam mulai layanan Delivery Order cabang (HH:mm)" },
+        "deliveryJamSelesai": { "type": "string", "description": "Jam batas akhir layanan Delivery Order cabang (HH:mm)" },
         "jamBuka": { "type": "string", "description": "Jam buka operasional cabang (HH:mm)" },
         "jamTutup": { "type": "string", "description": "Jam tutup operasional cabang (HH:mm)" },
         "updatedAt": { "type": "string" }

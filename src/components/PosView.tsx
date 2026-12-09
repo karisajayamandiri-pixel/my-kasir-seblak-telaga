@@ -53,6 +53,7 @@ import {
   formatRupiah,
   getTodayStr,
   getNowTimeStr,
+  getNowShortTime,
   generateInvoiceNo,
 } from '../utils/storage';
 import { printReceiptViaBluetooth, isWebBluetoothSupported } from '../utils/bluetoothPrinter';
@@ -60,7 +61,7 @@ import {
   getBranchName,
   getBranchById,
   isPromoActiveForBranch,
-  isDeliveryEnabledForBranch,
+  getDeliveryAvailabilityForBranch,
   getTokoStateForBranch,
   getEffectiveTokoStatus,
   isTokoClosedToday,
@@ -110,7 +111,15 @@ export const PosView: React.FC<PosViewProps> = ({
     getBranchById(currentUser.branchId || currentUser.cabang, dataCabangList) ||
     getBranchById(currentBranchName, dataCabangList);
   const currentCabang = (currentBranchName || currentUser.cabang) as Exclude<Cabang, 'DC PUSAT'>;
-  const isDeliveryEnabled = isDeliveryEnabledForBranch(currentBranch);
+  const [nowClock, setNowClock] = useState<string>(() => getNowShortTime());
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowClock(getNowShortTime());
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const deliveryAvailability = getDeliveryAvailabilityForBranch(currentBranch, nowClock);
+  const isDeliveryEnabled = deliveryAvailability.isAvailable;
   const today = getTodayStr();
 
   // Verification checks (requires active Absen Masuk, Store Buka, and current user's Shift Buka)
@@ -540,12 +549,18 @@ export const PosView: React.FC<PosViewProps> = ({
       return;
     }
 
-    // Validasi Delivery Order
+    // Validasi Delivery Order (cek toggle manual & batas jam layanan real-time)
     if (tipePesanan === 'Delivery Order') {
-      if (!isDeliveryEnabled) {
+      const liveDeliveryCheck = getDeliveryAvailabilityForBranch(currentBranch, getNowShortTime());
+      if (!liveDeliveryCheck.isAvailable) {
         setPosNotice({
-          title: 'Delivery Order Nonaktif',
-          message: `Layanan Delivery Order untuk cabang ${currentBranchName} sedang dinonaktifkan oleh Owner / Admin Pusat.`,
+          title:
+            liveDeliveryCheck.reason === 'after_end'
+              ? 'Batas Jam Delivery Order Berakhir'
+              : liveDeliveryCheck.reason === 'before_start'
+              ? 'Delivery Order Belum Dibuka'
+              : 'Delivery Order Nonaktif',
+          message: liveDeliveryCheck.detailMessage,
         });
         return;
       }
@@ -1238,11 +1253,7 @@ export const PosView: React.FC<PosViewProps> = ({
                       setNominalBayar(subtotalPesanan + biayaPengiriman);
                     }
                   }}
-                  title={
-                    isDeliveryEnabled
-                      ? 'Pesanan Delivery Order'
-                      : 'Delivery Order dinonaktifkan oleh Owner / Admin Pusat untuk cabang ini'
-                  }
+                  title={deliveryAvailability.detailMessage}
                   className={`py-2 px-1 rounded-xl border text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition ${
                     !isDeliveryEnabled
                       ? 'border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/50 text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-70'
@@ -1257,8 +1268,14 @@ export const PosView: React.FC<PosViewProps> = ({
               </div>
 
               {!isDeliveryEnabled && (
-                <div className="text-[10px] px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
-                  Layanan <b>Delivery Order</b> sedang dinonaktifkan untuk cabang <b>{currentBranchName}</b> oleh Owner / Admin Pusat.
+                <div
+                  className={`text-[10px] px-2.5 py-1.5 rounded-lg border ${
+                    deliveryAvailability.isManualEnabled
+                      ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-800'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  {deliveryAvailability.detailMessage}
                 </div>
               )}
 
@@ -1399,8 +1416,8 @@ export const PosView: React.FC<PosViewProps> = ({
                     <Truck className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                     <span>Informasi Pengiriman (Delivery Order)</span>
                   </div>
-                  <span className="text-[10px] bg-blue-200 dark:bg-blue-900/70 text-blue-900 dark:text-blue-200 px-2 py-0.5 rounded-full font-bold">
-                    Hitung Otomatis
+                  <span className="text-[10px] bg-blue-200 dark:bg-blue-900/70 text-blue-900 dark:text-blue-200 px-2 py-0.5 rounded-full font-bold tabular-nums">
+                    Jam {deliveryAvailability.jamMulai} - {deliveryAvailability.jamSelesai} WIB
                   </span>
                 </div>
 

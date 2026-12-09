@@ -44,6 +44,8 @@ export const INITIAL_DATA_CABANG: DataCabang[] = [
     noRekening: '1780-554-121',
     atasNama: 'Telaga Warna Padaherang 01',
     deliveryEnabled: true,
+    deliveryJamMulai: '08:00',
+    deliveryJamSelesai: '17:00',
   },
   {
     id: 'cbg-2',
@@ -58,6 +60,8 @@ export const INITIAL_DATA_CABANG: DataCabang[] = [
     noRekening: '137-009876543-2',
     atasNama: 'Telaga Warna Banjarsari 02',
     deliveryEnabled: true,
+    deliveryJamMulai: '08:00',
+    deliveryJamSelesai: '17:00',
   },
   {
     id: 'cbg-3',
@@ -72,6 +76,8 @@ export const INITIAL_DATA_CABANG: DataCabang[] = [
     noRekening: '0821-9876-5432',
     atasNama: 'Telaga Warna Ciawtali 03',
     deliveryEnabled: true,
+    deliveryJamMulai: '08:00',
+    deliveryJamSelesai: '17:00',
   },
 ];
 

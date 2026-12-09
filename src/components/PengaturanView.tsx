@@ -24,6 +24,7 @@ import {
   Sparkles,
   Download,
   BarChart2,
+  Clock,
 } from 'lucide-react';
 import { ContohGrafikMode } from './GrafikOmsetHarianCard';
 import { usePWAInstall } from '../hooks/usePWAInstall';
@@ -43,7 +44,8 @@ import {
 } from '../types';
 import { resetToDemoDataInFirestore, uploadManifestIcon } from '../services/firestoreSync';
 import { SplashScreenSettingsTab } from './SplashScreenSettingsTab';
-import { compressLogoImage } from '../utils/storage';
+import { compressLogoImage, getNowShortTime } from '../utils/storage';
+import { getDeliveryAvailabilityForBranch } from '../utils/branchHelper';
 import {
   DEFAULT_LOGO_URL,
   DEFAULT_BUSINESS_NAME,
@@ -184,7 +186,32 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
   const [isProcessingLogo, setIsProcessingLogo] = useState(false);
   const [isSavingBranding, setIsSavingBranding] = useState(false);
   const [isSavingDeliveryTarif, setIsSavingDeliveryTarif] = useState(false);
+  const [nowClock, setNowClock] = useState<string>(() => getNowShortTime());
+  const [draftBranchDeliveryHours, setDraftBranchDeliveryHours] = useState<
+    Record<string, { mulai: string; selesai: string }>
+  >({});
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowClock(getNowShortTime());
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    setDraftBranchDeliveryHours((prev) => {
+      const next: Record<string, { mulai: string; selesai: string }> = { ...prev };
+      dataCabangList.forEach((b) => {
+        if (b.isPusat || (b.nama || '').trim().toUpperCase() === 'DC PUSAT') return;
+        next[b.id] = {
+          mulai: (b.deliveryJamMulai || '08:00').slice(0, 5),
+          selesai: (b.deliveryJamSelesai || '17:00').slice(0, 5),
+        };
+      });
+      return next;
+    });
+  }, [dataCabangList]);
 
   // Sync local draft when realtime appSettings updates from Firestore
   useEffect(() => {
@@ -1643,53 +1670,150 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
           </button>
         </div>
 
-        {/* Toggle Aktif/Nonaktif Delivery Order Per Cabang */}
+        {/* Toggle Aktif/Nonaktif & Jam Layanan Delivery Order Per Cabang */}
         {onUpdateCabang && (
           <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-              <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
-                Aktivasi Layanan Delivery Order Per Cabang
+              <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                <Clock className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+                <span>Aktivasi &amp; Jam Layanan Delivery Order Per Cabang</span>
               </div>
               <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                Aktifkan atau nonaktifkan tombol Delivery Order pada POS kasir masing-masing cabang.
+                Contoh 08:00 s/d 17:00. Jika melewati batas jam yang ditentukan, Delivery Order otomatis dinonaktifkan.
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               {dataCabangList
                 .filter((b) => !b.isPusat && (b.nama || '').trim().toUpperCase() !== 'DC PUSAT')
                 .map((branch) => {
                   const isEnabled = branch.deliveryEnabled !== false;
+                  const savedMulai = (branch.deliveryJamMulai || '08:00').slice(0, 5);
+                  const savedSelesai = (branch.deliveryJamSelesai || '17:00').slice(0, 5);
+                  const draftHours = draftBranchDeliveryHours[branch.id] || {
+                    mulai: savedMulai,
+                    selesai: savedSelesai,
+                  };
+                  const hasHourChanges =
+                    draftHours.mulai !== savedMulai || draftHours.selesai !== savedSelesai;
+                  const availability = getDeliveryAvailabilityForBranch(branch, nowClock);
+
                   return (
                     <div
                       key={branch.id}
-                      className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60"
+                      className="flex flex-col justify-between gap-2.5 px-3.5 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60"
                     >
-                      <div className="min-w-0">
-                        <div className="text-xs font-black text-slate-800 dark:text-slate-100 truncate">
-                          {branch.nama}
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-xs font-black text-slate-800 dark:text-slate-100 truncate">
+                            {branch.nama}
+                          </div>
+                          <div className="text-[10px] font-semibold mt-0.5 flex items-center gap-1.5">
+                            <span
+                              className={`inline-block w-1.5 h-1.5 rounded-full ${
+                                availability.isAvailable
+                                  ? 'bg-emerald-500'
+                                  : availability.isManualEnabled
+                                  ? 'bg-amber-500'
+                                  : 'bg-slate-400'
+                              }`}
+                            />
+                            <span
+                              className={
+                                availability.isAvailable
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : availability.isManualEnabled
+                                  ? 'text-amber-700 dark:text-amber-300'
+                                  : 'text-slate-500 dark:text-slate-400'
+                              }
+                            >
+                              {availability.statusLabel} ({savedMulai} - {savedSelesai} WIB)
+                            </span>
+                          </div>
                         </div>
-                        <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                          {isEnabled ? 'Delivery Order Aktif' : 'Delivery Order Nonaktif'}
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUpdateCabang({ ...branch, deliveryEnabled: !isEnabled });
+                            showSuccessToast(
+                              `Delivery Order ${branch.nama}`,
+                              `Layanan Delivery Order di ${branch.nama} berhasil ${!isEnabled ? 'diaktifkan' : 'dinonaktifkan'}.`
+                            );
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold transition cursor-pointer shrink-0 ${
+                            isEnabled
+                              ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
+                              : 'bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200'
+                          }`}
+                          title="Toggle aktif/nonaktif manual Delivery Order cabang"
+                        >
+                          {isEnabled ? 'Aktif' : 'Nonaktif'}
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onUpdateCabang({ ...branch, deliveryEnabled: !isEnabled });
-                          showSuccessToast(
-                            `Delivery Order ${branch.nama}`,
-                            `Layanan Delivery Order di ${branch.nama} berhasil ${!isEnabled ? 'diaktifkan' : 'dinonaktifkan'}.`
-                          );
-                        }}
-                        className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold transition cursor-pointer shrink-0 ${
-                          isEnabled
-                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
-                            : 'bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200'
-                        }`}
-                      >
-                        {isEnabled ? 'Aktif' : 'Nonaktif'}
-                      </button>
+
+                      {/* Time Window Inputs per Branch */}
+                      <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700/80 space-y-2">
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">
+                              Jam Mulai
+                            </label>
+                            <input
+                              type="time"
+                              value={draftHours.mulai}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setDraftBranchDeliveryHours((prev) => ({
+                                  ...prev,
+                                  [branch.id]: { ...draftHours, mulai: val },
+                                }));
+                              }}
+                              className="w-full px-2 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg font-black tabular-nums text-slate-800 dark:text-slate-100"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">
+                              Batas Jam
+                            </label>
+                            <input
+                              type="time"
+                              value={draftHours.selesai}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setDraftBranchDeliveryHours((prev) => ({
+                                  ...prev,
+                                  [branch.id]: { ...draftHours, selesai: val },
+                                }));
+                              }}
+                              className="w-full px-2 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg font-black tabular-nums text-slate-800 dark:text-slate-100"
+                            />
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const cleanMulai = (draftHours.mulai || '08:00').slice(0, 5);
+                            const cleanSelesai = (draftHours.selesai || '17:00').slice(0, 5);
+                            onUpdateCabang({
+                              ...branch,
+                              deliveryJamMulai: cleanMulai,
+                              deliveryJamSelesai: cleanSelesai,
+                            });
+                            showSuccessToast(
+                              `Jam Delivery ${branch.nama}`,
+                              `Batas layanan Delivery Order ${branch.nama} diatur menjadi ${cleanMulai} - ${cleanSelesai} WIB.`
+                            );
+                          }}
+                          className={`w-full py-1.5 px-3 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                            hasHourChanges
+                              ? 'bg-orange-600 hover:bg-orange-700 text-white shadow-xs'
+                              : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+                          }`}
+                        >
+                          <Save className="w-3 h-3" />
+                          <span>{hasHourChanges ? 'Simpan Perubahan Jam' : 'Simpan Jam Delivery'}</span>
+                        </button>
+                      </div>
                     </div>
                   );
                 })}

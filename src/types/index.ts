@@ -433,6 +433,8 @@ export interface DataCabang {
   noRekening?: string; // Nomor Rekening Bank / No E-Wallet
   atasNama?: string; // Nama Pemilik Rekening / Akun
   deliveryEnabled?: boolean; // Aktif/nonaktif layanan Delivery Order di cabang ini (default true)
+  deliveryJamMulai?: string; // Jam mulai layanan Delivery Order (HH:mm, default '08:00')
+  deliveryJamSelesai?: string; // Jam batas akhir layanan Delivery Order (HH:mm, default '17:00')
   jamBuka?: string; // Jam buka operasional cabang (HH:mm, default '08:00')
   jamTutup?: string; // Jam tutup operasional cabang (HH:mm, default '20:00')
 }

@@ -217,12 +217,174 @@ export function getBranchById(branchIdOrName: string | undefined, branches: Data
   );
 }
 
+function normalizeDeliveryHHmm(timeStr: string | undefined, fallback: string): string {
+  if (!timeStr || typeof timeStr !== 'string') return fallback;
+  const parts = timeStr.trim().split(':');
+  if (parts.length < 2) return fallback;
+  const hh = Number(parts[0]);
+  const mm = Number(parts[1]);
+  if (!Number.isFinite(hh) || !Number.isFinite(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+    return fallback;
+  }
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+function deliveryTimeToMinutes(timeStr: string): number {
+  const parts = timeStr.trim().split(':');
+  if (parts.length < 2) return -1;
+  const hh = Number(parts[0]);
+  const mm = Number(parts[1]);
+  if (!Number.isFinite(hh) || !Number.isFinite(mm)) return -1;
+  return hh * 60 + mm;
+}
+
+function getCurrentLocalHHmm(): string {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+export interface DeliveryAvailability {
+  isManualEnabled: boolean;
+  isWithinSchedule: boolean;
+  isAvailable: boolean;
+  reason: 'active' | 'disabled_manual' | 'before_start' | 'after_end';
+  jamMulai: string;
+  jamSelesai: string;
+  statusLabel: string;
+  detailMessage: string;
+}
+
 /**
- * Checks whether Delivery Order is enabled for a branch (defaults to true if unset)
+ * Evaluates whether Delivery Order is currently available for a branch based on:
+ * 1. Owner/Admin Pusat manual toggle (deliveryEnabled)
+ * 2. Branch delivery time window (deliveryJamMulai - deliveryJamSelesai, default 08:00 - 17:00)
  */
-export function isDeliveryEnabledForBranch(branch: DataCabang | undefined): boolean {
-  if (!branch) return true;
-  return branch.deliveryEnabled !== false;
+export function getDeliveryAvailabilityForBranch(
+  branch: DataCabang | undefined,
+  nowHHmm?: string
+): DeliveryAvailability {
+  const jamMulai = normalizeDeliveryHHmm(branch?.deliveryJamMulai, '08:00');
+  const jamSelesai = normalizeDeliveryHHmm(branch?.deliveryJamSelesai, '17:00');
+
+  if (!branch) {
+    return {
+      isManualEnabled: true,
+      isWithinSchedule: true,
+      isAvailable: true,
+      reason: 'active',
+      jamMulai,
+      jamSelesai,
+      statusLabel: 'Aktif',
+      detailMessage: `Layanan Delivery Order aktif (${jamMulai} - ${jamSelesai} WIB).`,
+    };
+  }
+
+  const isManualEnabled = branch.deliveryEnabled !== false;
+  if (!isManualEnabled) {
+    return {
+      isManualEnabled: false,
+      isWithinSchedule: false,
+      isAvailable: false,
+      reason: 'disabled_manual',
+      jamMulai,
+      jamSelesai,
+      statusLabel: 'Nonaktif',
+      detailMessage: `Layanan Delivery Order sedang dinonaktifkan untuk cabang ${branch.nama} oleh Owner / Admin Pusat.`,
+    };
+  }
+
+  const nowNorm = normalizeDeliveryHHmm(nowHHmm, getCurrentLocalHHmm());
+  const nowMin = deliveryTimeToMinutes(nowNorm);
+  const startMin = deliveryTimeToMinutes(jamMulai);
+  const endMin = deliveryTimeToMinutes(jamSelesai);
+
+  // If start === end, treat as no hourly restriction
+  if (startMin === endMin || nowMin < 0 || startMin < 0 || endMin < 0) {
+    return {
+      isManualEnabled: true,
+      isWithinSchedule: true,
+      isAvailable: true,
+      reason: 'active',
+      jamMulai,
+      jamSelesai,
+      statusLabel: 'Aktif',
+      detailMessage: `Layanan Delivery Order aktif (${jamMulai} - ${jamSelesai} WIB).`,
+    };
+  }
+
+  const isOvernight = startMin > endMin;
+  if (isOvernight) {
+    const within = nowMin >= startMin || nowMin < endMin;
+    if (within) {
+      return {
+        isManualEnabled: true,
+        isWithinSchedule: true,
+        isAvailable: true,
+        reason: 'active',
+        jamMulai,
+        jamSelesai,
+        statusLabel: 'Aktif',
+        detailMessage: `Layanan Delivery Order aktif (${jamMulai} - ${jamSelesai} WIB).`,
+      };
+    }
+    return {
+      isManualEnabled: true,
+      isWithinSchedule: false,
+      isAvailable: false,
+      reason: 'after_end',
+      jamMulai,
+      jamSelesai,
+      statusLabel: 'Nonaktif (Di Luar Jam)',
+      detailMessage: `Layanan Delivery Order cabang ${branch.nama} otomatis dinonaktifkan karena di luar jam layanan (${jamMulai} - ${jamSelesai} WIB).`,
+    };
+  }
+
+  if (nowMin < startMin) {
+    return {
+      isManualEnabled: true,
+      isWithinSchedule: false,
+      isAvailable: false,
+      reason: 'before_start',
+      jamMulai,
+      jamSelesai,
+      statusLabel: 'Belum Buka',
+      detailMessage: `Layanan Delivery Order cabang ${branch.nama} belum dibuka (jam layanan ${jamMulai} - ${jamSelesai} WIB).`,
+    };
+  }
+
+  if (nowMin >= endMin) {
+    return {
+      isManualEnabled: true,
+      isWithinSchedule: false,
+      isAvailable: false,
+      reason: 'after_end',
+      jamMulai,
+      jamSelesai,
+      statusLabel: 'Nonaktif (Lewat Jam)',
+      detailMessage: `Layanan Delivery Order cabang ${branch.nama} otomatis dinonaktifkan karena sudah melewati batas waktu (${jamMulai} - ${jamSelesai} WIB).`,
+    };
+  }
+
+  return {
+    isManualEnabled: true,
+    isWithinSchedule: true,
+    isAvailable: true,
+    reason: 'active',
+    jamMulai,
+    jamSelesai,
+    statusLabel: 'Aktif',
+    detailMessage: `Layanan Delivery Order aktif (${jamMulai} - ${jamSelesai} WIB).`,
+  };
+}
+
+/**
+ * Checks whether Delivery Order is enabled AND within scheduled delivery hours for a branch
+ */
+export function isDeliveryEnabledForBranch(
+  branch: DataCabang | undefined,
+  nowHHmm?: string
+): boolean {
+  return getDeliveryAvailabilityForBranch(branch, nowHHmm).isAvailable;
 }
 
 /**
