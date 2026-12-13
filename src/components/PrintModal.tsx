@@ -18,7 +18,7 @@ import {
   AppSettings,
 } from '../types';
 import { formatRupiah, getTodayStr } from '../utils/storage';
-import { getBranchName } from '../utils/branchHelper';
+import { getBranchName, getBranchOrderCode } from '../utils/branchHelper';
 import { getEffectiveAbsensiStatus } from '../utils/operationalHelper';
 import {
   DEFAULT_BUSINESS_NAME,
@@ -466,7 +466,10 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                   <div className="flex justify-between items-center py-1 px-1.5 border border-dashed border-black bg-slate-50 rounded">
                     <span className="font-bold text-[10px]">NO. PESANAN:</span>
                     <span className="text-sm font-black tracking-wider">
-                      {data.nomorPesanan || (data.takeAwayId ? data.takeAwayId : '#01')}
+                      {data.nomorPesanan ||
+                        (data.takeAwayId
+                          ? data.takeAwayId
+                          : `${getBranchOrderCode(data.cabang, dataCabangList)}-001`)}
                     </span>
                   </div>
 
@@ -619,7 +622,10 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                   <div className="flex justify-between items-center py-1.5 px-2 border-2 border-dashed border-black bg-slate-50 rounded">
                     <span className="font-black text-xs">ANTREAN DAPUR:</span>
                     <span className="text-base font-black tracking-wider tabular-nums">
-                      {data.nomorPesanan || (data.takeAwayId ? data.takeAwayId : '#01')}
+                      {data.nomorPesanan ||
+                        (data.takeAwayId
+                          ? data.takeAwayId
+                          : `${getBranchOrderCode(data.cabang, dataCabangList)}-001`)}
                     </span>
                   </div>
 

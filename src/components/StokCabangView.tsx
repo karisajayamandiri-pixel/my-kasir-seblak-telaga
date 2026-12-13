@@ -25,7 +25,7 @@ import {
   getNowShortTime,
   generatePermintaanNo,
 } from '../utils/storage';
-import { getBranchName, isPusatBranch } from '../utils/branchHelper';
+import { getBranchName, isPusatBranch, isBahanActiveForBranch } from '../utils/branchHelper';
 import { evaluateBranchOperationalReadiness } from '../utils/operationalHelper';
 import { BranchOperationalGate } from './BranchOperationalGate';
 import { BottomSheetPicker, BottomSheetPickerTrigger } from './BottomSheetPicker';
@@ -106,10 +106,17 @@ export const StokCabangView: React.FC<StokCabangViewProps> = ({
   const [showPickerBranch, setShowPickerBranch] = useState(false);
   const [pickerItemRowIndex, setPickerItemRowIndex] = useState<number | null>(null);
 
-  // Filtered ingredients
-  const filteredBahan = bahanBakuList.filter((b) =>
-    (b.nama || '').toLowerCase().includes(search.toLowerCase())
+  const activeBahanList = bahanBakuList.filter((b) =>
+    isBahanActiveForBranch(b, activeBranch, dataCabangList)
   );
+
+  // Filtered ingredients (tampilkan yang Aktif di cabang ini, atau Nonaktif jika masih ada sisa stok di cabang)
+  const filteredBahan = bahanBakuList.filter((b) => {
+    const qty = Number(branchStock[b.id] ?? 0) || 0;
+    const isAktifDiCabang = isBahanActiveForBranch(b, activeBranch, dataCabangList);
+    const isVisible = isAktifDiCabang || qty > 0;
+    return isVisible && (b.nama || '').toLowerCase().includes(search.toLowerCase());
+  });
 
   // Requests for currently active branch
   const myRequests = permintaanList.filter(
@@ -117,26 +124,30 @@ export const StokCabangView: React.FC<StokCabangViewProps> = ({
   );
 
   const openMintaModal = () => {
-    setItemsMinta([
-      {
-        bahanId: bahanBakuList[0]?.id || '',
-        namaBahan: bahanBakuList[0]?.nama || '',
-        satuan: bahanBakuList[0]?.satuan || '',
-        qtyMinta: 10,
-      },
-    ]);
+    setItemsMinta(
+      activeBahanList.length > 0
+        ? [
+            {
+              bahanId: activeBahanList[0].id,
+              namaBahan: activeBahanList[0].nama,
+              satuan: activeBahanList[0].satuan,
+              qtyMinta: 10,
+            },
+          ]
+        : []
+    );
     setCatatanMinta('Permintaan restock bahan harian dari cabang');
     setShowModalMinta(true);
   };
 
   const addItemRow = () => {
-    if (bahanBakuList.length === 0) return;
+    if (activeBahanList.length === 0) return;
     setItemsMinta((prev) => [
       ...prev,
       {
-        bahanId: bahanBakuList[0].id,
-        namaBahan: bahanBakuList[0].nama,
-        satuan: bahanBakuList[0].satuan,
+        bahanId: activeBahanList[0].id,
+        namaBahan: activeBahanList[0].nama,
+        satuan: activeBahanList[0].satuan,
         qtyMinta: 10,
       },
     ]);
@@ -227,7 +238,7 @@ export const StokCabangView: React.FC<StokCabangViewProps> = ({
 
           <button
             onClick={openMintaModal}
-            disabled={!activeBranch || !operationalReadiness.isReady}
+            disabled={!activeBranch || !operationalReadiness.isReady || activeBahanList.length === 0}
             className="px-4 py-2 brand-gradient hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-xl text-xs flex items-center gap-2 shadow-sm transition cursor-pointer self-start md:self-auto"
           >
             <Send className="w-4 h-4" />
@@ -300,15 +311,21 @@ export const StokCabangView: React.FC<StokCabangViewProps> = ({
               </div>
             ) : (
               filteredBahan.map((b) => {
+                const isBahanAktif = isBahanActiveForBranch(b, activeBranch, dataCabangList);
+                const isGlobalNonaktif = b.status === 'Nonaktif';
                 const currentQty = Number(branchStock[b.id] ?? 0) || 0;
                 const branchMin = (Number(b.stokMinimum) || 0) * 0.4;
-                const isLow = currentQty <= branchMin;
+                const isLow = isBahanAktif && currentQty <= branchMin;
 
                 return (
                   <div
                     key={b.id}
-                    className={`bg-white dark:bg-slate-900 rounded-[16px] border p-4 sm:p-5 shadow-xs hover:shadow-sm transition space-y-3 ${
-                      isLow ? 'border-red-300 dark:border-red-800 ring-1 ring-red-200 dark:ring-red-900/50' : 'border-slate-200 dark:border-slate-800'
+                    className={`rounded-[16px] border p-4 sm:p-5 shadow-xs hover:shadow-sm transition space-y-3 ${
+                      !isBahanAktif
+                        ? 'bg-slate-50/80 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 opacity-80'
+                        : isLow
+                        ? 'bg-white dark:bg-slate-900 border-red-300 dark:border-red-800 ring-1 ring-red-200 dark:ring-red-900/50'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
                     }`}
                   >
                     <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
@@ -322,17 +339,29 @@ export const StokCabangView: React.FC<StokCabangViewProps> = ({
                           <span className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded text-[11px] font-semibold">
                             Satuan: {b.satuan}
                           </span>
-                          <span
-                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                              isLow
-                                ? 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300 border border-red-200 dark:border-red-800'
-                                : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
-                            }`}
-                          >
-                            {isLow ? 'Menipis' : 'Aman'}
-                          </span>
+                          {isBahanAktif ? (
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                                isLow
+                                  ? 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300 border border-red-200 dark:border-red-800'
+                                  : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                              }`}
+                            >
+                              {isLow ? 'Menipis' : 'Aman'}
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                              {isGlobalNonaktif ? 'Nonaktif' : 'Nonaktif di Cabang Ini'}
+                            </span>
+                          )}
                         </div>
-                        <h3 className="text-base sm:text-lg font-black text-slate-800 dark:text-slate-100 break-words whitespace-normal">
+                        <h3
+                          className={`text-base sm:text-lg font-black break-words whitespace-normal ${
+                            isBahanAktif
+                              ? 'text-slate-800 dark:text-slate-100'
+                              : 'text-slate-500 dark:text-slate-400 line-through'
+                          }`}
+                        >
                           {b.nama}
                         </h3>
                         {b.keterangan && (
@@ -343,25 +372,31 @@ export const StokCabangView: React.FC<StokCabangViewProps> = ({
                       </div>
 
                       <div className="self-start sm:self-auto shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setItemsMinta([
-                              {
-                                bahanId: b.id,
-                                namaBahan: b.nama,
-                                satuan: b.satuan,
-                                qtyMinta: Number(b.stokMinimum) || 1,
-                              },
-                            ]);
-                            setCatatanMinta(`Permintaan mendesak stok ${b.nama} menipis`);
-                            setShowModalMinta(true);
-                          }}
-                          className="px-3.5 py-2 bg-orange-50 dark:bg-orange-950/60 hover:bg-orange-100 dark:hover:bg-orange-900/60 text-orange-700 dark:text-orange-300 font-bold rounded-xl text-xs transition cursor-pointer flex items-center gap-1.5"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Minta Ini ke DC</span>
-                        </button>
+                        {isBahanAktif ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setItemsMinta([
+                                {
+                                  bahanId: b.id,
+                                  namaBahan: b.nama,
+                                  satuan: b.satuan,
+                                  qtyMinta: Number(b.stokMinimum) || 1,
+                                },
+                              ]);
+                              setCatatanMinta(`Permintaan mendesak stok ${b.nama} menipis`);
+                              setShowModalMinta(true);
+                            }}
+                            className="px-3.5 py-2 bg-orange-50 dark:bg-orange-950/60 hover:bg-orange-100 dark:hover:bg-orange-900/60 text-orange-700 dark:text-orange-300 font-bold rounded-xl text-xs transition cursor-pointer flex items-center gap-1.5"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Minta Ini ke DC</span>
+                          </button>
+                        ) : (
+                          <span className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 font-bold rounded-xl text-[11px] inline-block">
+                            {isGlobalNonaktif ? 'Bahan Dinonaktifkan DC' : 'Nonaktif di Cabang Ini'}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -600,7 +635,7 @@ export const StokCabangView: React.FC<StokCabangViewProps> = ({
                       );
                       setPickerItemRowIndex(null);
                     }}
-                    options={bahanBakuList.map((b) => ({
+                    options={activeBahanList.map((b) => ({
                       id: b.id,
                       title: b.nama,
                       subtitle: `Stok DC: ${Number(b.stokDC) || 0} ${b.satuan} • Kategori: ${b.kategori || 'Bahan'}`,

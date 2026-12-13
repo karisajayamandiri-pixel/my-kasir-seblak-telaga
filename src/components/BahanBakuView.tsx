@@ -10,14 +10,17 @@ import {
   Warehouse,
   CheckCircle,
   X,
+  Power,
 } from 'lucide-react';
-import { BahanBaku, KategoriBahan, AppSettings } from '../types';
+import { BahanBaku, KategoriBahan, AppSettings, UserStatus, DataCabang } from '../types';
 import { formatRupiah } from '../utils/storage';
+import { getAllStoreBranches, isBahanActiveForBranch } from '../utils/branchHelper';
 import { DEFAULT_BUSINESS_NAME } from '../utils/theme';
 import { BottomSheetPicker, BottomSheetPickerTrigger } from './BottomSheetPicker';
 
 interface BahanBakuViewProps {
   bahanBakuList: BahanBaku[];
+  dataCabangList?: DataCabang[];
   onAddBahanBaku: (bahan: BahanBaku) => void;
   onUpdateBahanBaku: (bahan: BahanBaku) => void;
   onDeleteBahanBaku: (id: string) => void;
@@ -28,6 +31,7 @@ interface BahanBakuViewProps {
 
 export const BahanBakuView: React.FC<BahanBakuViewProps> = ({
   bahanBakuList,
+  dataCabangList = [],
   onAddBahanBaku,
   onUpdateBahanBaku,
   onDeleteBahanBaku,
@@ -35,8 +39,11 @@ export const BahanBakuView: React.FC<BahanBakuViewProps> = ({
   appSettings,
 }) => {
   const brandName = appSettings?.namaUsaha || DEFAULT_BUSINESS_NAME;
+  const storeBranches = getAllStoreBranches(dataCabangList);
   const [search, setSearch] = useState('');
   const [selectedKategoriFilter, setSelectedKategoriFilter] = useState<'Semua' | KategoriBahan>('Semua');
+  const [selectedStatusFilter, setSelectedStatusFilter] = useState<'Semua' | UserStatus>('Semua');
+  const [selectedBranchFilter, setSelectedBranchFilter] = useState<string>('ALL');
   const [showAddModal, setShowAddModal] = useState(false);
   const [showRestockModal, setShowRestockModal] = useState(false);
   const [editingBahan, setEditingBahan] = useState<BahanBaku | null>(null);
@@ -48,6 +55,8 @@ export const BahanBakuView: React.FC<BahanBakuViewProps> = ({
   const [formHargaBeli, setFormHargaBeli] = useState<number>(0);
   const [formStokMin, setFormStokMin] = useState<number>(10);
   const [formStokAwalDc, setFormStokAwalDc] = useState<number>(50);
+  const [formStatus, setFormStatus] = useState<UserStatus>('Aktif');
+  const [formStatusPerCabang, setFormStatusPerCabang] = useState<Record<string, UserStatus>>({});
 
   // Restock Form
   const [selectedRestockId, setSelectedRestockId] = useState('');
@@ -59,17 +68,32 @@ export const BahanBakuView: React.FC<BahanBakuViewProps> = ({
   const [showPickerRestockBahan, setShowPickerRestockBahan] = useState<boolean>(false);
   const [pendingDeleteBahan, setPendingDeleteBahan] = useState<BahanBaku | null>(null);
 
+  const getEffectiveStatusForFilter = (b: BahanBaku): UserStatus => {
+    if (selectedBranchFilter === 'ALL') {
+      return b.status === 'Nonaktif' ? 'Nonaktif' : 'Aktif';
+    }
+    return isBahanActiveForBranch(b, selectedBranchFilter, dataCabangList) ? 'Aktif' : 'Nonaktif';
+  };
+
+  const activeBahanList = bahanBakuList.filter((b) => b.status !== 'Nonaktif');
+  const filteredActiveCount = bahanBakuList.filter((b) => getEffectiveStatusForFilter(b) === 'Aktif').length;
+  const filteredInactiveCount = bahanBakuList.length - filteredActiveCount;
+  const inactiveBahanCount = bahanBakuList.length - activeBahanList.length;
+
   const filteredList = bahanBakuList.filter((b) => {
+    const itemStatus: UserStatus = getEffectiveStatusForFilter(b);
     const matchSearch =
       b.nama.toLowerCase().includes(search.toLowerCase()) ||
       b.satuan.toLowerCase().includes(search.toLowerCase());
     const matchKategori =
       selectedKategoriFilter === 'Semua' || (b.kategori || 'Bahan Makanan') === selectedKategoriFilter;
-    return matchSearch && matchKategori;
+    const matchStatus =
+      selectedStatusFilter === 'Semua' || itemStatus === selectedStatusFilter;
+    return matchSearch && matchKategori && matchStatus;
   });
 
   const totalItemGudang = bahanBakuList.length;
-  const criticalCount = bahanBakuList.filter((b) => b.stokDC <= b.stokMinimum).length;
+  const criticalCount = activeBahanList.filter((b) => b.stokDC <= b.stokMinimum).length;
   const totalValuasiGudang = bahanBakuList.reduce(
     (acc, b) => acc + b.stokDC * b.hargaBeli,
     0
@@ -82,6 +106,8 @@ export const BahanBakuView: React.FC<BahanBakuViewProps> = ({
     setFormHargaBeli(0);
     setFormStokMin(10);
     setFormStokAwalDc(50);
+    setFormStatus('Aktif');
+    setFormStatusPerCabang({});
     setEditingBahan(null);
     setShowAddModal(true);
   };
@@ -94,29 +120,84 @@ export const BahanBakuView: React.FC<BahanBakuViewProps> = ({
     setFormHargaBeli(bahan.hargaBeli);
     setFormStokMin(bahan.stokMinimum);
     setFormStokAwalDc(bahan.stokDC);
+    setFormStatus(bahan.status === 'Nonaktif' ? 'Nonaktif' : 'Aktif');
+    const normalizedPerCabang: Record<string, UserStatus> = {};
+    storeBranches.forEach((branch) => {
+      const key = branch.branchId || branch.id;
+      const activeHere =
+        bahan.status === 'Nonaktif'
+          ? bahan.statusPerCabang?.[key] === 'Nonaktif'
+            ? false
+            : true
+          : isBahanActiveForBranch(bahan, key, dataCabangList);
+      if (!activeHere) {
+        normalizedPerCabang[key] = 'Nonaktif';
+      }
+    });
+    setFormStatusPerCabang(normalizedPerCabang);
     setShowAddModal(true);
   };
 
   const openRestock = (bahanId?: string) => {
-    setSelectedRestockId(bahanId || (bahanBakuList[0]?.id || ''));
+    setSelectedRestockId(bahanId || (activeBahanList[0]?.id || ''));
     setRestockQty(10);
     setRestockNote('Kulakan rutin supplier');
     setShowRestockModal(true);
+  };
+
+  const handleToggleBranchStatus = (item: BahanBaku, branch: DataCabang) => {
+    if (item.status === 'Nonaktif') return;
+    const canonicalKey = branch.branchId || branch.id;
+    const currentlyActive = isBahanActiveForBranch(item, canonicalKey, dataCabangList);
+    const nextMap: Record<string, UserStatus> = { ...(item.statusPerCabang || {}) };
+    [branch.id, branch.branchId, branch.nama].forEach((alias) => {
+      if (alias && alias !== canonicalKey) {
+        delete nextMap[alias];
+      }
+    });
+    if (currentlyActive) {
+      nextMap[canonicalKey] = 'Nonaktif';
+    } else {
+      delete nextMap[canonicalKey];
+    }
+
+    const cleanedMap: Record<string, UserStatus> = {};
+    Object.entries(nextMap).forEach(([k, v]) => {
+      if (v === 'Nonaktif') cleanedMap[k] = 'Nonaktif';
+    });
+
+    const { statusPerCabang: _ignored, ...rest } = item;
+    onUpdateBahanBaku({
+      ...rest,
+      ...(Object.keys(cleanedMap).length > 0 ? { statusPerCabang: cleanedMap } : {}),
+    });
   };
 
   const handleSaveBahan = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formNama.trim()) return;
 
+    const cleanedPerCabang: Record<string, UserStatus> = {};
+    storeBranches.forEach((branch) => {
+      const key = branch.branchId || branch.id;
+      if (formStatusPerCabang[key] === 'Nonaktif') {
+        cleanedPerCabang[key] = 'Nonaktif';
+      }
+    });
+    const hasPerCabangOverrides = Object.keys(cleanedPerCabang).length > 0;
+
     if (editingBahan) {
+      const { statusPerCabang: _ignored, ...restEditing } = editingBahan;
       onUpdateBahanBaku({
-        ...editingBahan,
+        ...restEditing,
         nama: formNama.trim(),
         kategori: formKategori,
         satuan: formSatuan,
         hargaBeli: Number(formHargaBeli),
         stokMinimum: Number(formStokMin),
         stokDC: Number(formStokAwalDc),
+        status: formStatus,
+        ...(hasPerCabangOverrides ? { statusPerCabang: cleanedPerCabang } : {}),
       });
     } else {
       const newBahan: BahanBaku = {
@@ -127,6 +208,8 @@ export const BahanBakuView: React.FC<BahanBakuViewProps> = ({
         hargaBeli: Number(formHargaBeli),
         stokMinimum: Number(formStokMin),
         stokDC: Number(formStokAwalDc),
+        status: formStatus,
+        ...(hasPerCabangOverrides ? { statusPerCabang: cleanedPerCabang } : {}),
       };
       onAddBahanBaku(newBahan);
     }
@@ -159,7 +242,8 @@ export const BahanBakuView: React.FC<BahanBakuViewProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => openRestock()}
-            className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+            disabled={activeBahanList.length === 0}
+            className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-sm transition cursor-pointer disabled:cursor-not-allowed"
           >
             <TrendingUp className="w-4 h-4" />
             <span>+ Tambah Stok DC (Kulakan)</span>
@@ -184,7 +268,11 @@ export const BahanBakuView: React.FC<BahanBakuViewProps> = ({
           <span className="text-2xl font-black text-slate-800 dark:text-slate-100 mt-1 block tabular-nums">
             {totalItemGudang} Bahan
           </span>
-          <span className="text-[11px] text-slate-400">Master inventaris {brandName}</span>
+          <span className="text-[11px] text-slate-400">
+            {inactiveBahanCount > 0
+              ? `${activeBahanList.length} Aktif • ${inactiveBahanCount} Nonaktif`
+              : `Master inventaris ${brandName}`}
+          </span>
         </div>
 
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
@@ -244,6 +332,83 @@ export const BahanBakuView: React.FC<BahanBakuViewProps> = ({
           })}
         </div>
 
+        {/* Status Filter Pills */}
+        <div className="flex flex-wrap items-center gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+          <span className="text-xs font-bold text-slate-500 dark:text-slate-400 mr-1">Status Bahan:</span>
+          {(['Semua', 'Aktif', 'Nonaktif'] as const).map((st) => {
+            const count =
+              st === 'Semua'
+                ? bahanBakuList.length
+                : st === 'Aktif'
+                ? filteredActiveCount
+                : filteredInactiveCount;
+            const isSelected = selectedStatusFilter === st;
+            return (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setSelectedStatusFilter(st)}
+                className={`px-3 py-1 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                  isSelected
+                    ? st === 'Nonaktif'
+                      ? 'bg-rose-600 text-white shadow-xs'
+                      : st === 'Aktif'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 shadow-xs'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                }`}
+              >
+                <span>{st}</span>
+                <span
+                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${
+                    isSelected
+                      ? 'bg-white/90 text-slate-800'
+                      : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Branch Filter Pills */}
+        {storeBranches.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+            <span className="text-xs font-bold text-slate-500 dark:text-slate-400 mr-1">Cek Cabang:</span>
+            <button
+              type="button"
+              onClick={() => setSelectedBranchFilter('ALL')}
+              className={`px-3 py-1 rounded-xl text-xs font-bold transition cursor-pointer ${
+                selectedBranchFilter === 'ALL'
+                  ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 shadow-xs'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              Master DC (Semua)
+            </button>
+            {storeBranches.map((branch) => {
+              const branchKey = branch.branchId || branch.id;
+              const isSelected = selectedBranchFilter === branchKey;
+              return (
+                <button
+                  key={branch.id}
+                  type="button"
+                  onClick={() => setSelectedBranchFilter(branchKey)}
+                  className={`px-3 py-1 rounded-xl text-xs font-bold transition cursor-pointer ${
+                    isSelected
+                      ? 'bg-orange-600 text-white shadow-xs'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {branch.nama}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="relative w-full sm:w-72">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
@@ -270,7 +435,13 @@ export const BahanBakuView: React.FC<BahanBakuViewProps> = ({
           </div>
         ) : (
           filteredList.map((item) => {
-            const isCritical = item.stokDC <= item.stokMinimum;
+            const isAktif = item.status !== 'Nonaktif';
+            const inactiveBranchCount = isAktif
+              ? storeBranches.filter(
+                  (br) => !isBahanActiveForBranch(item, br.branchId || br.id, dataCabangList)
+                ).length
+              : 0;
+            const isCritical = isAktif && item.stokDC <= item.stokMinimum;
             const kat = item.kategori || 'Bahan Makanan';
             const katBadgeClass =
               kat === 'Bahan Makanan'
@@ -282,8 +453,12 @@ export const BahanBakuView: React.FC<BahanBakuViewProps> = ({
             return (
               <div
                 key={item.id}
-                className={`bg-white dark:bg-slate-900 rounded-[16px] border p-4 sm:p-5 shadow-xs hover:shadow-sm transition space-y-3 ${
-                  isCritical ? 'border-red-300 dark:border-red-700/70 ring-1 ring-red-200 dark:ring-red-900/50' : 'border-slate-200 dark:border-slate-800'
+                className={`rounded-[16px] border p-4 sm:p-5 shadow-xs hover:shadow-sm transition space-y-3 ${
+                  !isAktif
+                    ? 'bg-slate-50/80 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 opacity-80'
+                    : isCritical
+                    ? 'bg-white dark:bg-slate-900 border-red-300 dark:border-red-700/70 ring-1 ring-red-200 dark:ring-red-900/50'
+                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
                 }`}
               >
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
@@ -297,15 +472,37 @@ export const BahanBakuView: React.FC<BahanBakuViewProps> = ({
                       </span>
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                          isCritical
-                            ? 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300 border border-red-200 dark:border-red-800/60'
-                            : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                          isAktif
+                            ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                            : 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60'
                         }`}
                       >
-                        {isCritical ? 'Menipis' : 'Aman'}
+                        {isAktif ? 'Aktif DC' : 'Nonaktif Semua'}
                       </span>
+                      {isAktif && inactiveBranchCount > 0 && (
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
+                          Nonaktif di {inactiveBranchCount} cabang
+                        </span>
+                      )}
+                      {isAktif && (
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                            isCritical
+                              ? 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300 border border-red-200 dark:border-red-800/60'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {isCritical ? 'Menipis' : 'Stok Aman'}
+                        </span>
+                      )}
                     </div>
-                    <h3 className="text-base sm:text-lg font-black text-slate-800 dark:text-slate-100 break-words whitespace-normal">
+                    <h3
+                      className={`text-base sm:text-lg font-black break-words whitespace-normal ${
+                        isAktif
+                          ? 'text-slate-800 dark:text-slate-100'
+                          : 'text-slate-500 dark:text-slate-400 line-through'
+                      }`}
+                    >
                       {item.nama}
                     </h3>
                     {item.keterangan && (
@@ -315,12 +512,31 @@ export const BahanBakuView: React.FC<BahanBakuViewProps> = ({
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1.5 self-start sm:self-auto shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-auto shrink-0">
                     <button
                       type="button"
+                      onClick={() =>
+                        onUpdateBahanBaku({
+                          ...item,
+                          status: isAktif ? 'Nonaktif' : 'Aktif',
+                        })
+                      }
+                      className={`px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition cursor-pointer ${
+                        isAktif
+                          ? 'bg-emerald-50 dark:bg-emerald-950/50 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-emerald-700 dark:text-emerald-300 hover:text-rose-700 dark:hover:text-rose-300 border-emerald-200 dark:border-emerald-800/60'
+                          : 'bg-slate-100 dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 text-slate-700 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-300 border-slate-200 dark:border-slate-700'
+                      }`}
+                      title={isAktif ? 'Nonaktifkan bahan baku ini secara global' : 'Aktifkan kembali bahan baku ini'}
+                    >
+                      <Power className="w-3.5 h-3.5" />
+                      <span>{isAktif ? 'Nonaktifkan' : 'Aktifkan'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!isAktif}
                       onClick={() => openRestock(item.id)}
-                      className="px-3 py-1.5 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-950 text-emerald-700 dark:text-emerald-300 font-bold rounded-xl text-xs transition cursor-pointer"
-                      title="Kulakan Restock Tambah Stok DC"
+                      className="px-3 py-1.5 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-950 disabled:opacity-40 text-emerald-700 dark:text-emerald-300 font-bold rounded-xl text-xs transition cursor-pointer disabled:cursor-not-allowed"
+                      title={isAktif ? 'Kulakan Restock Tambah Stok DC' : 'Aktifkan bahan baku terlebih dahulu untuk kulakan'}
                     >
                       + Kulakan
                     </button>
@@ -370,6 +586,63 @@ export const BahanBakuView: React.FC<BahanBakuViewProps> = ({
                     </span>
                   </div>
                 </div>
+
+                {/* Toggle Cepat Bahan Baku Per Cabang */}
+                {storeBranches.length > 0 && (
+                  <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                      <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider">
+                        Status Bahan Baku Per Cabang:
+                      </span>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                        {isAktif
+                          ? 'Klik cabang untuk aktif / nonaktifkan pemakaian bahan di cabang'
+                          : 'Aktifkan status utama dulu untuk mengatur per cabang'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {storeBranches.map((branch) => {
+                        const branchKey = branch.branchId || branch.id;
+                        const isBranchAktif = isBahanActiveForBranch(item, branchKey, dataCabangList);
+                        const isHighlighted = selectedBranchFilter === branchKey;
+                        return (
+                          <button
+                            key={branch.id}
+                            type="button"
+                            disabled={!isAktif}
+                            onClick={() => handleToggleBranchStatus(item, branch)}
+                            title={
+                              isAktif
+                                ? `Klik untuk ${isBranchAktif ? 'nonaktifkan' : 'aktifkan'} "${item.nama}" di ${branch.nama}`
+                                : 'Aktifkan bahan baku utama terlebih dahulu'
+                            }
+                            className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition flex items-center gap-1.5 ${
+                              !isAktif
+                                ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 border-slate-200 dark:border-slate-700 opacity-60 cursor-not-allowed line-through'
+                                : isBranchAktif
+                                ? `bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700 hover:bg-emerald-100 dark:hover:bg-emerald-950 shadow-xs cursor-pointer ${
+                                    isHighlighted ? 'ring-2 ring-orange-400' : ''
+                                  }`
+                                : `bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 border-slate-200 dark:border-slate-700 line-through hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer ${
+                                    isHighlighted ? 'ring-2 ring-orange-400' : ''
+                                  }`
+                            }`}
+                          >
+                            <span
+                              className={`w-2 h-2 rounded-full ${
+                                isAktif && isBranchAktif ? 'bg-emerald-500' : 'bg-slate-400'
+                              }`}
+                            />
+                            <span>{branch.nama}</span>
+                            <span className="text-[9px] font-semibold opacity-75">
+                              {isAktif && isBranchAktif ? '(Aktif)' : '(Nonaktif)'}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })
@@ -379,7 +652,7 @@ export const BahanBakuView: React.FC<BahanBakuViewProps> = ({
       {/* MODAL: Tambah / Edit Bahan Baku */}
       {showAddModal && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 dark:border dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+          <div className="bg-white dark:bg-slate-900 dark:border dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto space-y-4">
             <div className="flex items-center justify-between border-b dark:border-slate-800 pb-3">
               <h3 className="font-black text-slate-800 dark:text-slate-100 text-base">
                 {editingBahan ? 'Edit Bahan Baku Master' : 'Tambah Bahan Baku Baru'}
@@ -505,6 +778,97 @@ export const BahanBakuView: React.FC<BahanBakuViewProps> = ({
                 </div>
               </div>
 
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
+                  Status Bahan Baku (Master DC)
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['Aktif', 'Nonaktif'] as const).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setFormStatus(st)}
+                      className={`py-2 px-3 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                        formStatus === st
+                          ? st === 'Aktif'
+                            ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                            : 'border-rose-500 bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
+                          : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {st}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {formStatus === 'Aktif' && storeBranches.length > 0 && (
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="font-bold text-slate-700 dark:text-slate-200 text-[11px]">
+                      Ketersediaan Per Cabang
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setFormStatusPerCabang({})}
+                        className="px-2 py-0.5 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold cursor-pointer"
+                      >
+                        Aktif Semua
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const allOff: Record<string, UserStatus> = {};
+                          storeBranches.forEach((b) => {
+                            allOff[b.branchId || b.id] = 'Nonaktif';
+                          });
+                          setFormStatusPerCabang(allOff);
+                        }}
+                        className="px-2 py-0.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-bold cursor-pointer"
+                      >
+                        Nonaktif Semua
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {storeBranches.map((branch) => {
+                      const key = branch.branchId || branch.id;
+                      const isBranchAktif = formStatusPerCabang[key] !== 'Nonaktif';
+                      return (
+                        <button
+                          key={branch.id}
+                          type="button"
+                          onClick={() =>
+                            setFormStatusPerCabang((prev) => {
+                              const next = { ...prev };
+                              if (isBranchAktif) {
+                                next[key] = 'Nonaktif';
+                              } else {
+                                delete next[key];
+                              }
+                              return next;
+                            })
+                          }
+                          className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition cursor-pointer flex items-center gap-1.5 ${
+                            isBranchAktif
+                              ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                              : 'bg-white dark:bg-slate-900 text-slate-400 dark:text-slate-500 border-slate-200 dark:border-slate-700 line-through'
+                          }`}
+                        >
+                          <span
+                            className={`w-2 h-2 rounded-full ${
+                              isBranchAktif ? 'bg-emerald-500' : 'bg-slate-400'
+                            }`}
+                          />
+                          <span>{branch.nama}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div className="flex gap-2 justify-end pt-3 border-t dark:border-slate-800">
                 <button
                   type="button"
@@ -548,7 +912,7 @@ export const BahanBakuView: React.FC<BahanBakuViewProps> = ({
             <form onSubmit={handleConfirmRestock} className="space-y-3.5 text-xs">
               <div>
                 {(() => {
-                  const selBahan = bahanBakuList.find((b) => b.id === selectedRestockId);
+                  const selBahan = activeBahanList.find((b) => b.id === selectedRestockId);
                   const selTitle = selBahan
                     ? `${selBahan.nama} (Stok: ${selBahan.stokDC} ${selBahan.satuan})`
                     : '';
@@ -556,7 +920,7 @@ export const BahanBakuView: React.FC<BahanBakuViewProps> = ({
                     <>
                       <BottomSheetPickerTrigger
                         label="Pilih Bahan Baku *"
-                        placeholder="Pilih bahan baku dari gudang..."
+                        placeholder="Pilih bahan baku aktif dari gudang..."
                         valueTitle={selTitle}
                         onClick={() => setShowPickerRestockBahan(true)}
                         icon={<Package size={16} />}
@@ -565,10 +929,10 @@ export const BahanBakuView: React.FC<BahanBakuViewProps> = ({
                       <BottomSheetPicker
                         isOpen={showPickerRestockBahan}
                         onClose={() => setShowPickerRestockBahan(false)}
-                        title="Pilih Bahan Baku Kulakan"
+                        title="Pilih Bahan Baku Kulakan (Aktif)"
                         selectedId={selectedRestockId}
                         onSelect={(opt) => setSelectedRestockId(String(opt.id))}
-                        options={bahanBakuList.map((b) => ({
+                        options={activeBahanList.map((b) => ({
                           id: b.id,
                           title: b.nama,
                           subtitle: `Stok DC: ${b.stokDC} ${b.satuan} • Min: ${b.stokMinimum} ${b.satuan}`,

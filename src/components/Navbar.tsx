@@ -10,7 +10,7 @@ import {
   AlertTriangle,
   KeyRound,
 } from 'lucide-react';
-import { Karyawan, Cabang, ActiveTab, SuratJalan, PermintaanBarang, PengeluaranToko, DataCabang, AppSettings, SetoranToko } from '../types';
+import { Karyawan, Cabang, ActiveTab, SuratJalan, PermintaanBarang, PengeluaranToko, DataCabang, AppSettings, SetoranToko, ReturBahanBaku } from '../types';
 import { getBranchName } from '../utils/branchHelper';
 import { DEFAULT_APP_SETTINGS, DEFAULT_LOGO_URL } from '../utils/theme';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -24,6 +24,7 @@ interface NavbarProps {
   permintaanList: PermintaanBarang[];
   pengeluaranList?: PengeluaranToko[];
   setoranTokoList?: SetoranToko[];
+  returBahanList?: ReturBahanBaku[];
   dataCabangList?: DataCabang[];
   activeOrdersCount?: number;
   appSettings?: AppSettings;
@@ -38,6 +39,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   permintaanList,
   pengeluaranList = [],
   setoranTokoList = [],
+  returBahanList = [],
   dataCabangList = [],
   activeOrdersCount = 0,
   appSettings,
@@ -79,6 +81,11 @@ export const Navbar: React.FC<NavbarProps> = ({
   // Count active driver deliveries
   const activeDriverShipments = suratJalanList.filter(
     (sj) => sj.status === 'Dikirim' || sj.status === 'Terkirim'
+  ).length;
+
+  // Count pending raw material returns needing DC verification
+  const pendingReturBahanCount = returBahanList.filter(
+    (r) => r.status === 'Menunggu Verifikasi'
   ).length;
 
   // Role-based NavItems builder
@@ -135,6 +142,11 @@ export const Navbar: React.FC<NavbarProps> = ({
         badge: isDcPusat && belumSetorCount > 0 ? belumSetorCount : undefined,
       },
       { id: 'terimaBarang', label: 'Terima Barang', branchOnly: !isSupervisorArea, badge: incomingShipments },
+      {
+        id: 'returBahan',
+        label: 'Retur Bahan',
+        badge: isDcPusat && pendingReturBahanCount > 0 ? pendingReturBahanCount : undefined,
+      },
       { id: 'absensi', label: 'Absensi' },
       { id: 'bukaTutup', label: 'Buka / Tutup Toko' },
       { id: 'dataCabang', label: 'Data Cabang', dcOnly: true },

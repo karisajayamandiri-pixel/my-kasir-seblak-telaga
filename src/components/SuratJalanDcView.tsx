@@ -28,7 +28,7 @@ import {
   getNowShortTime,
   generateSuratJalanNo,
 } from '../utils/storage';
-import { getBranchName } from '../utils/branchHelper';
+import { getBranchName, isBahanActiveForBranch } from '../utils/branchHelper';
 import { BottomSheetPicker, BottomSheetPickerTrigger } from './BottomSheetPicker';
 
 interface SuratJalanDcViewProps {
@@ -109,11 +109,38 @@ export const SuratJalanDcView: React.FC<SuratJalanDcViewProps> = ({
     (p) => p.status === 'Menunggu' || p.status === 'Diproses'
   );
 
+  const getActiveBahanForBranch = (branchName: string) =>
+    bahanBakuList.filter((b) => isBahanActiveForBranch(b, branchName, dataCabangList));
+
+  const activeBahanList = getActiveBahanForBranch(targetCabang);
+
   const handleTargetCabangSelect = (newCabang: Cabang) => {
     setTargetCabang(newCabang);
     const rec = getBranchRecipient(newCabang);
     setPenerimaNama(rec.nama);
     setPenerimaJabatan(rec.jabatan);
+
+    if (!permintaanIdRef) {
+      const nextActive = getActiveBahanForBranch(newCabang);
+      setItemsKirim((prev) => {
+        const filtered = prev.filter((row) => {
+          const bhn = bahanBakuList.find((b) => b.id === row.bahanId);
+          return bhn ? isBahanActiveForBranch(bhn, newCabang, dataCabangList) : false;
+        });
+        if (filtered.length > 0) return filtered;
+        if (nextActive.length > 0) {
+          return [
+            {
+              bahanId: nextActive[0].id,
+              namaBahan: nextActive[0].nama,
+              satuan: nextActive[0].satuan,
+              qtyKirim: 10,
+            },
+          ];
+        }
+        return [];
+      });
+    }
   };
 
   const openCreateFromPermintaan = (req: PermintaanBarang) => {
@@ -149,12 +176,13 @@ export const SuratJalanDcView: React.FC<SuratJalanDcViewProps> = ({
     setSetoranUang(0);
     setCatatanSj('Pengiriman restock langsung dari DC Pusat');
 
-    if (bahanBakuList.length > 0) {
+    const defaultActive = getActiveBahanForBranch(defaultBranch);
+    if (defaultActive.length > 0) {
       setItemsKirim([
         {
-          bahanId: bahanBakuList[0].id,
-          namaBahan: bahanBakuList[0].nama,
-          satuan: bahanBakuList[0].satuan,
+          bahanId: defaultActive[0].id,
+          namaBahan: defaultActive[0].nama,
+          satuan: defaultActive[0].satuan,
           qtyKirim: 10,
         },
       ]);
@@ -165,13 +193,13 @@ export const SuratJalanDcView: React.FC<SuratJalanDcViewProps> = ({
   };
 
   const addItemRow = () => {
-    if (bahanBakuList.length === 0) return;
+    if (activeBahanList.length === 0) return;
     setItemsKirim((prev) => [
       ...prev,
       {
-        bahanId: bahanBakuList[0].id,
-        namaBahan: bahanBakuList[0].nama,
-        satuan: bahanBakuList[0].satuan,
+        bahanId: activeBahanList[0].id,
+        namaBahan: activeBahanList[0].nama,
+        satuan: activeBahanList[0].satuan,
         qtyKirim: 10,
       },
     ]);
@@ -585,6 +613,9 @@ export const SuratJalanDcView: React.FC<SuratJalanDcViewProps> = ({
 
                 {itemsKirim.map((row, index) => {
                   const bhn = bahanBakuList.find((b) => b.id === row.bahanId);
+                  const isBhnAktifDiTarget = bhn
+                    ? isBahanActiveForBranch(bhn, targetCabang, dataCabangList)
+                    : true;
                   return (
                     <div
                       key={index}
@@ -592,7 +623,11 @@ export const SuratJalanDcView: React.FC<SuratJalanDcViewProps> = ({
                     >
                       <div className="flex-1 min-w-0">
                         <BottomSheetPickerTrigger
-                          valueTitle={bhn ? `${bhn.nama} (Stok: ${Number(bhn.stokDC) || 0} ${bhn.satuan})` : ''}
+                          valueTitle={
+                            bhn
+                              ? `${bhn.nama}${!isBhnAktifDiTarget ? ' (Nonaktif di cabang tujuan)' : ''} (Stok: ${Number(bhn.stokDC) || 0} ${bhn.satuan})`
+                              : ''
+                          }
                           placeholder="Pilih Bahan Baku..."
                           onClick={() => setPickerKirimRowIndex(index)}
                           size="sm"
@@ -647,12 +682,21 @@ export const SuratJalanDcView: React.FC<SuratJalanDcViewProps> = ({
                       );
                       setPickerKirimRowIndex(null);
                     }}
-                    options={bahanBakuList.map((b) => ({
-                      id: b.id,
-                      title: b.nama,
-                      subtitle: `Stok DC: ${Number(b.stokDC) || 0} ${b.satuan} • Kategori: ${b.kategori || 'Bahan'}`,
-                      category: b.kategori,
-                    }))}
+                    options={bahanBakuList
+                      .filter(
+                        (b) =>
+                          isBahanActiveForBranch(b, targetCabang, dataCabangList) ||
+                          b.id === itemsKirim[pickerKirimRowIndex]?.bahanId
+                      )
+                      .map((b) => {
+                        const isAktifDiTarget = isBahanActiveForBranch(b, targetCabang, dataCabangList);
+                        return {
+                          id: b.id,
+                          title: isAktifDiTarget ? b.nama : `${b.nama} (Nonaktif di cabang tujuan)`,
+                          subtitle: `Stok DC: ${Number(b.stokDC) || 0} ${b.satuan} • Kategori: ${b.kategori || 'Bahan'}`,
+                          category: b.kategori,
+                        };
+                      })}
                   />
                 )}
               </div>

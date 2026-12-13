@@ -39,6 +39,7 @@ import {
   ManifestSettings,
   SplashSettings,
   SetoranToko,
+  ReturBahanBaku,
   OWNER_EMAIL,
   FullResetOptions,
   FullResetResult,
@@ -85,6 +86,7 @@ export const FIRESTORE_COLLECTIONS = {
   LAPORAN_HARIAN: 'laporanHarian',
   AUDIT_LOG: 'auditLog',
   SETORAN_TOKO: 'setoranToko',
+  RETUR_BAHAN: 'returBahan',
 };
 
 /**
@@ -304,7 +306,7 @@ export async function executeFullResetInFirestore(
     // 3. Permintaan & Stock Cabang
     if (options.permintaanStokCabang) {
       affectedCategories.push('Permintaan & Stock Cabang');
-      const collectionsToClean = ['permintaan', 'stokCabang', 'stocks'];
+      const collectionsToClean = ['permintaan', 'stokCabang', 'stocks', 'returBahan'];
       for (const col of collectionsToClean) {
         const deleted = await deleteCollectionInBatches(col);
         if (deleted > 0) {
@@ -376,7 +378,7 @@ export async function executeFullResetInFirestore(
     // 8. Bahan Baku & DC
     if (options.bahanBakuDc) {
       affectedCategories.push('Bahan Baku & DC');
-      const collectionsToClean = ['bahanBaku', 'ingredients', 'bahan'];
+      const collectionsToClean = ['bahanBaku', 'ingredients', 'bahan', 'returBahan'];
       for (const col of collectionsToClean) {
         const deleted = await deleteCollectionInBatches(col);
         if (deleted > 0) {
@@ -565,6 +567,7 @@ export function subscribeToRealtimeFirestore(callbacks: {
   onLaporanHarian: (list: LaporanHarian[]) => void;
   onAuditLog: (list: AuditLog[]) => void;
   onSetoranToko?: (list: SetoranToko[]) => void;
+  onReturBahan?: (list: ReturBahanBaku[]) => void;
 }): () => void {
   const unsubscribers: (() => void)[] = [];
   let isDisposed = false;
@@ -692,6 +695,9 @@ export function subscribeToRealtimeFirestore(callbacks: {
         { col: FIRESTORE_COLLECTIONS.AUDIT_LOG, apply: (rows) => callbacks.onAuditLog(rows.map((r) => r.data as AuditLog)) },
         ...(callbacks.onSetoranToko
           ? [{ col: FIRESTORE_COLLECTIONS.SETORAN_TOKO, apply: (rows: Array<{ id: string; data: Record<string, any> }>) => callbacks.onSetoranToko?.(rows.map((r) => r.data as SetoranToko)) }]
+          : []),
+        ...(callbacks.onReturBahan
+          ? [{ col: FIRESTORE_COLLECTIONS.RETUR_BAHAN, apply: (rows: Array<{ id: string; data: Record<string, any> }>) => callbacks.onReturBahan?.(rows.map((r) => r.data as ReturBahanBaku)) }]
           : []),
       ];
 
@@ -950,6 +956,21 @@ export function subscribeToRealtimeFirestore(callbacks: {
           callbacks.onSetoranToko?.(items);
         },
         (err) => handleFirestoreError(err, OperationType.LIST, FIRESTORE_COLLECTIONS.SETORAN_TOKO)
+      )
+    );
+  }
+
+  // 14b. Retur Bahan Baku (optional)
+  if (callbacks.onReturBahan) {
+    unsubscribers.push(
+      onSnapshot(
+        collection(db, FIRESTORE_COLLECTIONS.RETUR_BAHAN),
+        (snap) => {
+          markServerSync(FIRESTORE_COLLECTIONS.RETUR_BAHAN, snap.metadata.fromCache);
+          const items = snap.docs.map((d) => d.data() as ReturBahanBaku);
+          callbacks.onReturBahan?.(items);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, FIRESTORE_COLLECTIONS.RETUR_BAHAN)
       )
     );
   }
@@ -1299,6 +1320,26 @@ export async function firestoreDeleteSetoranToko(id: string) {
     await deleteDoc(doc(db, FIRESTORE_COLLECTIONS.SETORAN_TOKO, id));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `${FIRESTORE_COLLECTIONS.SETORAN_TOKO}/${id}`);
+  }
+}
+
+export async function firestoreSaveReturBahan(item: ReturBahanBaku) {
+  try {
+    await setDoc(
+      doc(db, FIRESTORE_COLLECTIONS.RETUR_BAHAN, item.id),
+      sanitizeForFirestore(item),
+      { merge: true }
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `${FIRESTORE_COLLECTIONS.RETUR_BAHAN}/${item.id}`);
+  }
+}
+
+export async function firestoreDeleteReturBahan(id: string) {
+  try {
+    await deleteDoc(doc(db, FIRESTORE_COLLECTIONS.RETUR_BAHAN, id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `${FIRESTORE_COLLECTIONS.RETUR_BAHAN}/${id}`);
   }
 }
 

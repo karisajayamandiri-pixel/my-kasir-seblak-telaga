@@ -17,7 +17,7 @@ import {
 import { DataCabang, AppSettings } from '../types';
 import { DEFAULT_BUSINESS_NAME } from '../utils/theme';
 import { getNowShortTime } from '../utils/storage';
-import { getDeliveryAvailabilityForBranch } from '../utils/branchHelper';
+import { getDeliveryAvailabilityForBranch, getSuggestedBranchCode } from '../utils/branchHelper';
 import { BottomSheetPicker, BottomSheetPickerTrigger } from './BottomSheetPicker';
 
 interface DataCabangViewProps {
@@ -109,10 +109,12 @@ export const DataCabangView: React.FC<DataCabangViewProps> = ({
 
     if (editingCabang) {
       const branchId = editingCabang.branchId || editingCabang.id;
+      const autoKode = editingCabang.kode || getSuggestedBranchCode(nama, dataCabangList, branchId);
       onUpdateCabang({
         ...editingCabang,
         id: branchId,
         branchId,
+        kode: autoKode,
         nama: nama.trim().toUpperCase(),
         name: nama.trim().toUpperCase(),
         alamat: alamat.trim(),
@@ -129,9 +131,11 @@ export const DataCabangView: React.FC<DataCabangViewProps> = ({
       });
     } else {
       const branchId = 'cbg-' + Date.now();
+      const autoKode = getSuggestedBranchCode(nama, dataCabangList, branchId);
       const newCabang: DataCabang = {
         id: branchId,
         branchId,
+        kode: autoKode,
         nama: nama.trim().toUpperCase(),
         name: nama.trim().toUpperCase(),
         alamat: alamat.trim(),

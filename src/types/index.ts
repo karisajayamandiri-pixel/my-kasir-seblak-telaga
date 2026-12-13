@@ -51,6 +51,8 @@ export interface BahanBaku {
   hargaBeli: number;
   stokMinimum: number;
   stokDC: number;
+  status?: UserStatus; // 'Aktif' | 'Nonaktif' (default 'Aktif')
+  statusPerCabang?: Record<string, UserStatus>; // Status aktif/nonaktif bahan baku per cabang (key: branchId)
   keterangan?: string;
 }
 
@@ -63,6 +65,8 @@ export interface MenuCategoryItem {
   id: string;
   nama: string;
   deskripsi?: string;
+  aktif?: boolean; // default true; status global fallback
+  statusPerCabang?: Record<string, boolean>; // Status aktif/nonaktif pilihan kategori per cabang (key: branchId)
 }
 
 export interface KatalogMenu {
@@ -248,6 +252,46 @@ export interface SuratJalan {
   penerimaNama?: string;
   penerimaJabatan?: string;
   catatanPenerima?: string;
+}
+
+export type KondisiReturBahan =
+  | 'Tidak Layak Pakai'
+  | 'Tidak Layak Jual'
+  | 'Kadaluarsa / Expired'
+  | 'Rusak / Basi / Busuk'
+  | 'Kemasan Rusak / Bocor';
+
+export type StatusReturBahan = 'Menunggu Verifikasi' | 'Selesai' | 'Dibatalkan';
+
+export interface ReturBahanItem {
+  bahanId: string;
+  namaBahan: string;
+  satuan: string;
+  kategori: KategoriBahan;
+  qtyRetur: number;
+  hargaBeli: number;
+  subtotalKerugian: number;
+  kondisi: KondisiReturBahan;
+}
+
+export interface ReturBahanBaku {
+  id: string;
+  noRetur: string;
+  tanggal: string; // YYYY-MM-DD
+  jam: string; // HH:mm
+  sumberLokasi: 'Cabang' | 'DC PUSAT';
+  cabang: Cabang;
+  petugasId: string;
+  petugasNama: string;
+  petugasJabatan?: string;
+  items: ReturBahanItem[];
+  totalKerugian: number;
+  catatan?: string;
+  status: StatusReturBahan;
+  verifikasiOleh?: string;
+  verifikasiWaktu?: string;
+  catatanVerifikasi?: string;
+  createdAt?: string;
 }
 
 export type StatusSetoranToko = 'BELUM SETOR' | 'SUDAH SETOR';
@@ -452,6 +496,7 @@ export type ActiveTab =
   | 'suratJalan'
   | 'setoranToko'
   | 'terimaBarang'
+  | 'returBahan'
   | 'pengirimanDriver'
   | 'absensi'
   | 'pengeluaran'

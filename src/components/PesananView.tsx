@@ -1730,7 +1730,7 @@ export const PesananView: React.FC<PesananViewProps> = ({
                     {paymentOrder.nomorMeja ? `• Meja ${paymentOrder.nomorMeja}` : ''}
                   </span>
                   <span className="text-xs font-black text-orange-900">
-                    {paymentOrder.nomorPesanan ? `Antrean ${paymentOrder.nomorPesanan}` : paymentOrder.pelangganNama}
+                    {paymentOrder.nomorPesanan ? `No. Pesanan ${paymentOrder.nomorPesanan}` : paymentOrder.pelangganNama}
                   </span>
                 </div>
                 <div className="text-right">
@@ -1931,7 +1931,7 @@ export const PesananView: React.FC<PesananViewProps> = ({
               <div className="p-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl flex items-center justify-between text-xs">
                 <div>
                   <span className="font-bold text-slate-800 dark:text-slate-100 block">
-                    {cancelTarget.nomorPesanan ? `Antrean ${cancelTarget.nomorPesanan}` : cancelTarget.invoiceNo}
+                    {cancelTarget.nomorPesanan ? `No. Pesanan ${cancelTarget.nomorPesanan}` : cancelTarget.invoiceNo}
                   </span>
                   <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                     {cancelTarget.tipePesanan || 'Dine In'}{' '}
@@ -2020,7 +2020,7 @@ export const PesananView: React.FC<PesananViewProps> = ({
                 <div>
                   <h3 className="font-black text-sm">Ubah Pesanan (Belum Bayar)</h3>
                   <p className="text-[11px] text-amber-100">
-                    #{editTarget.invoiceNo.slice(-8)} • {editTarget.nomorPesanan ? `Antrean ${editTarget.nomorPesanan}` : ''} ({editTarget.tipePesanan || 'Dine In'})
+                    #{editTarget.invoiceNo.slice(-8)} • {editTarget.nomorPesanan ? `No. Pesanan ${editTarget.nomorPesanan}` : ''} ({editTarget.tipePesanan || 'Dine In'})
                   </p>
                 </div>
               </div>

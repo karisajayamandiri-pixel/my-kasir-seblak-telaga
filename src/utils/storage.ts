@@ -21,6 +21,7 @@ export const STORAGE_KEYS = {
   APP_SETTINGS: 'seblak_app_settings',
   MANIFEST_SETTINGS: 'seblak_manifest_settings',
   SETORAN_TOKO: 'seblak_setoran_toko',
+  RETUR_BAHAN: 'seblak_retur_bahan',
   CONTOH_GRAFIK_OMSET: 'seblak_contoh_grafik_omset',
 };
 
@@ -95,6 +96,13 @@ export function generateSuratJalanNo(): string {
   const dateStr = getTodayStr().replace(/-/g, '');
   const rand = Math.floor(100 + Math.random() * 900);
   return `SJ-DC-${dateStr}-${rand}`;
+}
+
+export function generateReturNo(cabang: string): string {
+  const prefix = (cabang || 'DC').replace(/\s+/g, '').toUpperCase().slice(0, 8);
+  const dateStr = getTodayStr().replace(/-/g, '');
+  const rand = Math.floor(100 + Math.random() * 900);
+  return `RTR-${prefix}-${dateStr}-${rand}`;
 }
 
 /**

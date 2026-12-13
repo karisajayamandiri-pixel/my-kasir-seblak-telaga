@@ -19,6 +19,7 @@ import {
   Upload,
   Image as ImageIcon,
   Tag,
+  Power,
 } from 'lucide-react';
 import {
   KatalogMenu,
@@ -34,7 +35,15 @@ import {
   AppSettings,
 } from '../types';
 import { compressImage, formatRupiah, getTodayStr } from '../utils/storage';
-import { getStoreBranches, getBranchName, getTokoStateForBranch, getEffectiveTokoStatus } from '../utils/branchHelper';
+import {
+  getStoreBranches,
+  getAllStoreBranches,
+  getBranchName,
+  getTokoStateForBranch,
+  getEffectiveTokoStatus,
+  isCategoryActiveForBranch,
+  isBahanActiveForBranch,
+} from '../utils/branchHelper';
 import { DEFAULT_BUSINESS_NAME, normalizeMenuCategories } from '../utils/theme';
 import { BottomSheetPicker, BottomSheetPickerTrigger } from './BottomSheetPicker';
 
@@ -131,6 +140,10 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
 
   // Active store branches for promo multi-select (excluding DC Pusat)
   const availableStoreBranches = getStoreBranches(dataCabangList);
+  const storeBranchesForToggle = useMemo(
+    () => getAllStoreBranches(dataCabangList),
+    [dataCabangList]
+  );
 
   // Helper untuk mengecek status tampil menu di cabang (dari menu_cabang atau cabang_ids)
   const getMenuBranchStatus = (menuId: string, menuCabangIds?: string[]) => {
@@ -167,18 +180,50 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
     [appSettings?.kategoriMenu]
   );
 
+  const activeCategoryBranchKey = currentUser.branchId || currentBranchName || currentUser.cabang;
+
+  const isCategoryVisibleInCurrentView = (cat: MenuCategoryItem): boolean => {
+    if (!isPusatBranch) {
+      return isCategoryActiveForBranch(cat, activeCategoryBranchKey, dataCabangList);
+    }
+    if (cat.aktif !== false) return true;
+    if (storeBranchesForToggle.length > 0) {
+      return storeBranchesForToggle.some((b) =>
+        isCategoryActiveForBranch(cat, b.branchId || b.id, dataCabangList)
+      );
+    }
+    return false;
+  };
+
+  const inactiveCategoryNames = useMemo(
+    () =>
+      new Set(
+        configuredCategories
+          .filter((c) => !isCategoryVisibleInCurrentView(c))
+          .map((c) => c.nama.trim().toLowerCase())
+      ),
+    [configuredCategories, isPusatBranch, activeCategoryBranchKey, dataCabangList, storeBranchesForToggle]
+  );
+
+  const activeBahanList = useMemo(
+    () => bahanBakuList.filter((b) => b.status !== 'Nonaktif'),
+    [bahanBakuList]
+  );
+
   const categories = useMemo(() => {
-    const names = configuredCategories.map((c) => c.nama);
+    const names = configuredCategories
+      .filter((c) => isCategoryVisibleInCurrentView(c))
+      .map((c) => c.nama);
     const seen = new Set(names.map((n) => n.toLowerCase()));
     katalogList.forEach((item) => {
       const kat = (item.kategori || '').trim();
-      if (kat && !seen.has(kat.toLowerCase())) {
-        seen.add(kat.toLowerCase());
-        names.push(kat);
-      }
+      const katLower = kat.toLowerCase();
+      if (!kat || seen.has(katLower) || inactiveCategoryNames.has(katLower)) return;
+      seen.add(katLower);
+      names.push(kat);
     });
     return ['Semua', ...names];
-  }, [configuredCategories, katalogList]);
+  }, [configuredCategories, katalogList, inactiveCategoryNames, isPusatBranch, activeCategoryBranchKey, dataCabangList, storeBranchesForToggle]);
 
   useEffect(() => {
     if (!categories.includes(selectedCategory)) {
@@ -187,23 +232,26 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
   }, [categories, selectedCategory]);
 
   const pickerCategoryOptions = useMemo(() => {
-    const opts = configuredCategories.map((c) => ({
-      id: c.nama,
-      title: c.nama,
-      subtitle: c.deskripsi || 'Kategori menu katalog',
-    }));
+    const opts = configuredCategories
+      .filter((c) => c.aktif !== false)
+      .map((c) => ({
+        id: c.nama,
+        title: c.nama,
+        subtitle: c.deskripsi || 'Kategori menu aktif',
+      }));
     if (
       kategori &&
       !opts.some((o) => o.id.toLowerCase() === kategori.trim().toLowerCase())
     ) {
+      const isInactive = inactiveCategoryNames.has(kategori.trim().toLowerCase());
       opts.push({
         id: kategori,
         title: kategori,
-        subtitle: 'Kategori menu aktif',
+        subtitle: isInactive ? 'Kategori saat ini berstatus Nonaktif' : 'Kategori menu aktif',
       });
     }
     return opts;
-  }, [configuredCategories, kategori]);
+  }, [configuredCategories, kategori, inactiveCategoryNames]);
 
   const handleOpenCategoryModal = () => {
     setCategoryError(null);
@@ -231,6 +279,7 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
     const newItem: MenuCategoryItem = {
       id: `cat-${Date.now()}`,
       nama: trimmedName,
+      aktif: true,
       ...(newCategoryDesc.trim() ? { deskripsi: newCategoryDesc.trim() } : {}),
     };
 
@@ -242,6 +291,53 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
       if (showModal) {
         setKategori(newItem.nama);
       }
+    } finally {
+      setCategorySaving(false);
+    }
+  };
+
+  const handleToggleCategoryActive = async (cat: MenuCategoryItem) => {
+    if (!isPrivileged || !onSaveMenuCategories) return;
+    setCategoryError(null);
+    const isAnyActive =
+      storeBranchesForToggle.length > 0
+        ? storeBranchesForToggle.some((b) =>
+            isCategoryActiveForBranch(cat, b.branchId || b.id, dataCabangList)
+          )
+        : cat.aktif !== false;
+    const nextAktif = !isAnyActive;
+    const nextCategories = configuredCategories.map((c) => {
+      if (c.id !== cat.id) return c;
+      const { statusPerCabang: _ignored, ...rest } = c;
+      return { ...rest, aktif: nextAktif };
+    });
+    setCategorySaving(true);
+    try {
+      await Promise.resolve(onSaveMenuCategories(nextCategories));
+    } finally {
+      setCategorySaving(false);
+    }
+  };
+
+  const handleToggleCategoryBranch = async (cat: MenuCategoryItem, branch: DataCabang) => {
+    if (!isPrivileged || !onSaveMenuCategories) return;
+    setCategoryError(null);
+    const canonicalKey = branch.branchId || branch.id;
+    const currentlyActive = isCategoryActiveForBranch(cat, canonicalKey, dataCabangList);
+    const nextMap: Record<string, boolean> = { ...(cat.statusPerCabang || {}) };
+    [branch.id, branch.branchId, branch.nama].forEach((alias) => {
+      if (alias && alias !== canonicalKey) {
+        delete nextMap[alias];
+      }
+    });
+    nextMap[canonicalKey] = !currentlyActive;
+
+    const nextCategories = configuredCategories.map((c) =>
+      c.id === cat.id ? { ...c, statusPerCabang: nextMap } : c
+    );
+    setCategorySaving(true);
+    try {
+      await Promise.resolve(onSaveMenuCategories(nextCategories));
     } finally {
       setCategorySaving(false);
     }
@@ -392,14 +488,22 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
   const openAdd = () => {
     if (!isPrivileged) return;
     const nextNum = katalogList.length + 1;
+    const defaultActiveCat =
+      configuredCategories.find((c) => c.aktif !== false)?.nama ||
+      configuredCategories[0]?.nama ||
+      'Seblak Kuah';
     setKode(`SB-${String(nextNum).padStart(3, '0')}`);
     setNama('');
-    setKategori(configuredCategories[0]?.nama || 'Seblak Kuah');
+    setKategori(defaultActiveCat);
     setDeskripsi('');
-    setResepRows([
-      { bahanId: bahanBakuList[0]?.id || '', qtyPakai: 0.05 },
-      { bahanId: bahanBakuList[6]?.id || bahanBakuList[1]?.id || '', qtyPakai: 1 },
-    ]);
+    setResepRows(
+      activeBahanList.length > 0
+        ? [
+            { bahanId: activeBahanList[0].id, qtyPakai: 0.05 },
+            ...(activeBahanList[1] ? [{ bahanId: activeBahanList[1].id, qtyPakai: 1 }] : []),
+          ]
+        : []
+    );
     setHargaJual(15000);
     setHargaPromo('');
     setFreeMinuman('');
@@ -473,10 +577,11 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
 
   // Recipe row operations
   const addResepRow = () => {
-    if (bahanBakuList.length === 0) return;
+    const candidate = activeBahanList[0] || bahanBakuList[0];
+    if (!candidate) return;
     setResepRows((prev) => [
       ...prev,
-      { bahanId: bahanBakuList[0].id, qtyPakai: 1 },
+      { bahanId: candidate.id, qtyPakai: 1 },
     ]);
   };
 
@@ -634,7 +739,7 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
                 className="px-3.5 py-2 bg-orange-50 hover:bg-orange-100 dark:bg-orange-950/50 dark:hover:bg-orange-950/80 text-orange-700 dark:text-orange-300 border border-orange-200 dark:border-orange-800 font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-xs transition cursor-pointer"
               >
                 <Tag className="w-4 h-4" />
-                <span>Kelola Kategori</span>
+                <span>Pilihan Kategori</span>
               </button>
               <button
                 onClick={openAdd}
@@ -917,12 +1022,32 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
                       {menu.resep && menu.resep.length > 0 ? (
                         menu.resep.map((r, i) => {
                           const bhn = bahanBakuList.find((b) => b.id === r.bahanId);
+                          const inactiveBranchCount =
+                            bhn && bhn.status !== 'Nonaktif'
+                              ? storeBranchesForToggle.filter(
+                                  (br) => !isBahanActiveForBranch(bhn, br.branchId || br.id, dataCabangList)
+                                ).length
+                              : 0;
                           return (
                             <span
                               key={i}
-                              className="bg-orange-50 dark:bg-orange-950/40 border border-orange-200/80 dark:border-orange-800/60 text-orange-950 dark:text-orange-200 px-2.5 py-1 rounded-lg text-xs break-words whitespace-normal"
+                              className={`border px-2.5 py-1 rounded-lg text-xs break-words whitespace-normal ${
+                                bhn?.status === 'Nonaktif'
+                                  ? 'bg-slate-100 dark:bg-slate-800/70 border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+                                  : 'bg-orange-50 dark:bg-orange-950/40 border-orange-200/80 dark:border-orange-800/60 text-orange-950 dark:text-orange-200'
+                              }`}
                             >
                               {r.qtyPakai} {bhn?.satuan || ''} <strong>{bhn?.nama || 'Bahan'}</strong>
+                              {bhn?.status === 'Nonaktif' && (
+                                <span className="ml-1 text-[10px] font-bold text-rose-600 dark:text-rose-400">
+                                  (Nonaktif)
+                                </span>
+                              )}
+                              {inactiveBranchCount > 0 && (
+                                <span className="ml-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                                  (Nonaktif di {inactiveBranchCount} cabang)
+                                </span>
+                              )}
                             </span>
                           );
                         })
@@ -1238,13 +1363,19 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
                       updateResepRow(resepPickerRowIndex, 'bahanId', String(opt.id));
                       setResepPickerRowIndex(null);
                     }}
-                    options={bahanBakuList.map((b) => ({
-                      id: b.id,
-                      title: b.nama,
-                      subtitle: `Stok DC: ${b.stokDC} ${b.satuan} • HPP: ${formatRupiah(b.hargaBeli)}/${b.satuan}`,
-                      category: b.kategori || 'Bahan Makanan',
-                      price: b.hargaBeli,
-                    }))}
+                    options={bahanBakuList
+                      .filter(
+                        (b) =>
+                          b.status !== 'Nonaktif' ||
+                          b.id === resepRows[resepPickerRowIndex]?.bahanId
+                      )
+                      .map((b) => ({
+                        id: b.id,
+                        title: b.status === 'Nonaktif' ? `${b.nama} (Nonaktif)` : b.nama,
+                        subtitle: `Stok DC: ${b.stokDC} ${b.satuan} • HPP: ${formatRupiah(b.hargaBeli)}/${b.satuan}`,
+                        category: b.kategori || 'Bahan Makanan',
+                        price: b.hargaBeli,
+                      }))}
                   />
                 )}
               </div>
@@ -1619,15 +1750,15 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
         </div>
       )}
 
-      {/* MODAL: Kelola Kategori Menu (Tambah, Edit, Hapus) */}
+      {/* MODAL: Kelola Kategori Menu (Tambah, Edit, Hapus & Toggle Per Cabang) */}
       {showCategoryModal && isPrivileged && (
         <div className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl max-w-lg w-full p-5 shadow-2xl max-h-[90vh] overflow-y-auto space-y-4 text-xs">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl max-w-2xl w-full p-5 shadow-2xl max-h-[90vh] overflow-y-auto space-y-4 text-xs">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div className="flex items-center gap-2">
                 <Tag className="w-4 h-4 text-orange-600 dark:text-orange-400" />
                 <h3 className="font-black text-slate-800 dark:text-slate-100 text-sm">
-                  Kelola Kategori Menu
+                  Kelola Pilihan Kategori Menu
                 </h3>
               </div>
               <button
@@ -1681,17 +1812,32 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
               </div>
             </form>
 
-            {/* Daftar Kategori Aktif */}
+            {/* Daftar Kategori Aktif & Nonaktif Per Cabang */}
             <div className="space-y-2">
-              <div className="font-bold text-slate-700 dark:text-slate-200 flex items-center justify-between">
-                <span>Daftar Kategori ({configuredCategories.length})</span>
+              <div className="font-bold text-slate-700 dark:text-slate-200 flex items-center justify-between gap-2 flex-wrap">
+                <span>
+                  Pilihan Kategori ({configuredCategories.filter((c) => isCategoryVisibleInCurrentView(c)).length} Aktif / {configuredCategories.length} Total)
+                </span>
                 <span className="text-[10px] font-normal text-slate-400">
-                  Otomatis sinkron ke Katalog &amp; POS Kasir
+                  Klik cabang untuk aktif/nonaktifkan pilihan kategori di cabang tersebut (menu tetap tampil di Semua)
                 </span>
               </div>
 
-              <div className="space-y-2 max-h-72 overflow-y-auto pr-0.5">
+              <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-0.5">
                 {configuredCategories.map((cat) => {
+                  const activeBranchCount =
+                    storeBranchesForToggle.length > 0
+                      ? storeBranchesForToggle.filter((b) =>
+                          isCategoryActiveForBranch(cat, b.branchId || b.id, dataCabangList)
+                        ).length
+                      : cat.aktif !== false
+                      ? 1
+                      : 0;
+                  const totalBranchCount = storeBranchesForToggle.length;
+                  const isAnyActive =
+                    totalBranchCount > 0 ? activeBranchCount > 0 : cat.aktif !== false;
+                  const isAllBranchesActive =
+                    totalBranchCount > 0 ? activeBranchCount === totalBranchCount : cat.aktif !== false;
                   const usageCount = katalogList.filter(
                     (item) => (item.kategori || '').trim().toLowerCase() === cat.nama.trim().toLowerCase()
                   ).length;
@@ -1702,7 +1848,11 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
                   return (
                     <div
                       key={cat.id}
-                      className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/40 space-y-2"
+                      className={`p-3 rounded-xl border space-y-2.5 transition ${
+                        isAnyActive
+                          ? 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/40'
+                          : 'border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/50 opacity-80'
+                      }`}
                     >
                       {isEditingThis ? (
                         <div className="space-y-2">
@@ -1747,42 +1897,127 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
                           </div>
                         </div>
                       ) : (
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-bold text-slate-800 dark:text-slate-100">
-                                {cat.nama}
-                              </span>
-                              <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[10px] font-bold">
-                                {usageCount} menu
-                              </span>
+                        <>
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span
+                                  className={`font-bold ${
+                                    isAnyActive
+                                      ? 'text-slate-800 dark:text-slate-100'
+                                      : 'text-slate-500 dark:text-slate-400 line-through'
+                                  }`}
+                                >
+                                  {cat.nama}
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                    isAllBranchesActive
+                                      ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                                      : isAnyActive
+                                      ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                                      : 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
+                                  }`}
+                                >
+                                  {totalBranchCount > 0
+                                    ? isAllBranchesActive
+                                      ? 'Aktif Semua Cabang'
+                                      : isAnyActive
+                                      ? `Aktif di ${activeBranchCount}/${totalBranchCount} Cabang`
+                                      : 'Nonaktif Semua Cabang'
+                                    : isAnyActive
+                                    ? 'Aktif'
+                                    : 'Nonaktif'}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[10px] font-bold">
+                                  {usageCount} menu
+                                </span>
+                              </div>
+                              {cat.deskripsi && (
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                  {cat.deskripsi}
+                                </p>
+                              )}
                             </div>
-                            {cat.deskripsi && (
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                {cat.deskripsi}
-                              </p>
-                            )}
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                disabled={categorySaving}
+                                onClick={() => handleToggleCategoryActive(cat)}
+                                className={`px-2 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer transition ${
+                                  isAnyActive
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/50 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-emerald-700 dark:text-emerald-300 hover:text-rose-700 dark:hover:text-rose-300 border border-emerald-200 dark:border-emerald-800/60'
+                                    : 'bg-slate-100 dark:bg-slate-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 text-slate-600 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-300 border border-slate-200 dark:border-slate-600'
+                                }`}
+                                title={isAnyActive ? 'Nonaktifkan di semua cabang' : 'Aktifkan di semua cabang'}
+                              >
+                                <Power className="w-3 h-3" />
+                                <span>{isAnyActive ? 'Nonaktif Semua' : 'Aktif Semua'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleStartEditCategory(cat)}
+                                className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-700 hover:bg-blue-50 dark:hover:bg-blue-950/50 text-slate-600 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+                                title="Edit kategori"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={configuredCategories.length <= 1}
+                                onClick={() => handleRequestDeleteCategory(cat)}
+                                className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-700 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-slate-600 dark:text-slate-200 hover:text-rose-600 dark:hover:text-rose-400 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                                title={configuredCategories.length <= 1 ? 'Minimal 1 kategori' : 'Hapus kategori'}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => handleStartEditCategory(cat)}
-                              className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-700 hover:bg-blue-50 dark:hover:bg-blue-950/50 text-slate-600 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
-                              title="Edit kategori"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={configuredCategories.length <= 1}
-                              onClick={() => handleRequestDeleteCategory(cat)}
-                              className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-700 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-slate-600 dark:text-slate-200 hover:text-rose-600 dark:hover:text-rose-400 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
-                              title={configuredCategories.length <= 1 ? 'Minimal 1 kategori' : 'Hapus kategori'}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
+
+                          {storeBranchesForToggle.length > 0 && (
+                            <div className="pt-2 border-t border-slate-100 dark:border-slate-700/70 space-y-1.5">
+                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                                Pilihan Kategori Per Cabang:
+                              </span>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {storeBranchesForToggle.map((branch) => {
+                                  const branchKey = branch.branchId || branch.id;
+                                  const isBranchAktif = isCategoryActiveForBranch(
+                                    cat,
+                                    branchKey,
+                                    dataCabangList
+                                  );
+                                  return (
+                                    <button
+                                      key={branch.id}
+                                      type="button"
+                                      disabled={categorySaving}
+                                      onClick={() => handleToggleCategoryBranch(cat, branch)}
+                                      title={`Klik untuk ${
+                                        isBranchAktif ? 'nonaktifkan' : 'aktifkan'
+                                      } pilihan kategori "${cat.nama}" di ${branch.nama}`}
+                                      className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition cursor-pointer flex items-center gap-1.5 disabled:opacity-60 ${
+                                        isBranchAktif
+                                          ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700 hover:bg-emerald-100 dark:hover:bg-emerald-950 shadow-xs'
+                                          : 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 border-slate-200 dark:border-slate-700 line-through hover:bg-slate-200 dark:hover:bg-slate-700'
+                                      }`}
+                                    >
+                                      <span
+                                        className={`w-2 h-2 rounded-full ${
+                                          isBranchAktif ? 'bg-emerald-500' : 'bg-slate-400'
+                                        }`}
+                                      />
+                                      <span>{branch.nama}</span>
+                                      <span className="text-[9px] font-semibold opacity-75">
+                                        {isBranchAktif ? '(Aktif)' : '(Nonaktif)'}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                        </>
                       )}
 
                       {isDeletingThis && (

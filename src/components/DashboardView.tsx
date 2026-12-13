@@ -91,8 +91,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const totalUntung = branchTransactions.reduce((acc, t) => acc + (Number(t.totalUntung) || 0), 0);
   const totalTrxCount = branchTransactions.length;
 
-  // DC Pusat Low Stock Alert
-  const lowStockDc = bahanBakuList.filter((b) => b.stokDC <= b.stokMinimum);
+  // DC Pusat Low Stock Alert (hanya bahan baku berstatus Aktif)
+  const lowStockDc = bahanBakuList.filter((b) => b.status !== 'Nonaktif' && b.stokDC <= b.stokMinimum);
 
   // DC Pending requests
   const pendingRequests = permintaanList.filter((p) => p.status === 'Menunggu');
@@ -658,7 +658,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     className="p-3 bg-slate-50 dark:bg-slate-800 rounded-xl flex items-center justify-between text-xs"
                   >
                     <div>
-                      <div className="font-bold text-slate-800 dark:text-slate-100">{trx.invoiceNo}</div>
+                      <div className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5 flex-wrap">
+                        <span>{trx.invoiceNo}</span>
+                        {trx.nomorPesanan && (
+                          <span className="px-1.5 py-0.5 rounded bg-orange-100 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300 font-mono font-black text-[10px]">
+                            {trx.nomorPesanan}
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                         {trx.jam} • {trx.metodeBayar} • {(trx.items || []).length} item
                       </div>

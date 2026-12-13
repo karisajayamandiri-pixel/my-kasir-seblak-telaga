@@ -624,6 +624,7 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
                         { id: 'Pengeluaran Kas Laci', title: 'Pengeluaran Kas Laci', subtitle: 'Operasional uang keluar' },
                         { id: 'Transaksi Kasir', title: 'Transaksi Kasir', subtitle: 'Pesanan bayar sukses' },
                         { id: 'Retur Transaksi', title: 'Retur Transaksi', subtitle: 'Pembatalan & void nota' },
+                        { id: 'Retur Bahan Baku', title: 'Retur Bahan Baku', subtitle: 'Bahan tidak layak pakai / jual' },
                         { id: 'Lapor Toko Libur', title: 'Lapor Toko Libur', subtitle: 'Hari libur toko/nasional' },
                       ]}
                     />
@@ -734,7 +735,12 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
                       return (
                         <tr key={t.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/60">
                           <td className="py-3 px-3 font-bold text-slate-800 dark:text-slate-100 tabular-nums">
-                            {t.invoiceNo}
+                            <div>{t.invoiceNo}</div>
+                            {t.nomorPesanan && (
+                              <div className="text-[10px] font-black text-orange-600 dark:text-orange-400">
+                                No. Pesanan: {t.nomorPesanan}
+                              </div>
+                            )}
                           </td>
                           <td className="py-3 px-2 text-slate-500 dark:text-slate-400 whitespace-nowrap tabular-nums">
                             {t.jam}
@@ -1270,6 +1276,8 @@ export const LaporanView: React.FC<LaporanViewProps> = ({
                             ? 'bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-800'
                             : log.aksi === 'Retur Transaksi'
                             ? 'bg-purple-100 dark:bg-purple-950/60 text-purple-800 dark:text-purple-300 border-purple-200 dark:border-purple-800'
+                            : log.aksi === 'Retur Bahan Baku'
+                            ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border-rose-200 dark:border-rose-800'
                             : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700';
 
                         return (

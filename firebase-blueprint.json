@@ -108,6 +108,8 @@
         "hargaBeli": { "type": "number" },
         "stokMinimum": { "type": "number" },
         "stokDC": { "type": "number" },
+        "status": { "type": "string", "enum": ["Aktif", "Nonaktif"], "description": "Status aktif atau nonaktif bahan baku secara global" },
+        "statusPerCabang": { "type": "object", "description": "Status aktif atau nonaktif bahan baku per cabang (key: branchId)" },
         "keterangan": { "type": "string" },
         "updatedAt": { "type": "string" }
       },
@@ -242,6 +244,31 @@
       },
       "required": ["id", "noPermintaan", "cabang", "status"]
     },
+    "ReturBahanBaku": {
+      "title": "ReturBahanBaku",
+      "description": "Data retur bahan baku yang sudah tidak layak pakai atau tidak layak jual per cabang / DC Pusat",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "noRetur": { "type": "string" },
+        "tanggal": { "type": "string" },
+        "jam": { "type": "string" },
+        "sumberLokasi": { "type": "string", "enum": ["Cabang", "DC PUSAT"] },
+        "cabang": { "type": "string" },
+        "petugasId": { "type": "string" },
+        "petugasNama": { "type": "string" },
+        "petugasJabatan": { "type": "string" },
+        "items": { "type": "array", "description": "Daftar bahan baku yang diretur beserta kondisi dan kerugian" },
+        "totalKerugian": { "type": "number" },
+        "catatan": { "type": "string" },
+        "status": { "type": "string", "enum": ["Menunggu Verifikasi", "Selesai", "Dibatalkan"] },
+        "verifikasiOleh": { "type": "string" },
+        "verifikasiWaktu": { "type": "string" },
+        "catatanVerifikasi": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "noRetur", "tanggal", "sumberLokasi", "cabang", "petugasNama", "items", "status"]
+    },
     "LaporanHarian": {
       "title": "LaporanHarian",
       "description": "Rekap laporan harian tutup toko",
@@ -336,7 +363,7 @@
         "modeTampilan": { "type": "string", "enum": ["light", "dark"] },
         "tarifDelivery1Km": { "type": "number" },
         "tarifDeliveryPer500m": { "type": "number" },
-        "kategoriMenu": { "type": "array", "description": "Daftar kategori menu katalog & POS yang dapat dikelola" },
+        "kategoriMenu": { "type": "array", "description": "Daftar pilihan kategori menu katalog & POS beserta status aktif/nonaktif global dan per cabang" },
         "updatedAt": { "type": "string" },
         "updatedBy": { "type": "string" }
       },
@@ -458,6 +485,10 @@
     "/permintaan/{reqId}": {
       "schema": "Permintaan",
       "description": "Permintaan barang cabang"
+    },
+    "/returBahan/{returId}": {
+      "schema": "ReturBahanBaku",
+      "description": "Data retur bahan baku tidak layak pakai / jual cabang dan DC Pusat"
     },
     "/laporanHarian/{lapId}": {
       "schema": "LaporanHarian",

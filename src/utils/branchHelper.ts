@@ -1,4 +1,4 @@
-import { AllTokoState, DataCabang, ShiftKasir, TokoState } from '../types';
+import { AllTokoState, BahanBaku, DataCabang, MenuCategoryItem, ShiftKasir, TokoState, Transaksi } from '../types';
 
 /**
  * Helper to dynamically resolve branch name from Firestore branches collection based on branchId.
@@ -440,3 +440,270 @@ export function isPromoActiveForBranch(
     );
   });
 }
+
+function getBranchCandidateKeys(branchIdOrName: string | undefined, branches: DataCabang[] = []): string[] {
+  if (!branchIdOrName) return [];
+  const trimmed = branchIdOrName.trim();
+  if (!trimmed) return [];
+  const targetBranch = getBranchById(trimmed, branches);
+  const keys = [targetBranch?.branchId, targetBranch?.id, targetBranch?.nama, trimmed].filter(
+    (k): k is string => Boolean(k && k.trim())
+  );
+  return Array.from(new Set(keys.map((k) => k.trim())));
+}
+
+/**
+ * Checks if a menu category choice is active for a specific branch.
+ * - Looks up explicit entry in `cat.statusPerCabang` matching branchId / id / nama.
+ * - Falls back to `cat.aktif !== false`.
+ */
+export function isCategoryActiveForBranch(
+  cat: MenuCategoryItem,
+  branchIdOrName: string | undefined,
+  branches: DataCabang[] = []
+): boolean {
+  const globalActive = cat.aktif !== false;
+  if (!branchIdOrName || !cat.statusPerCabang) {
+    return globalActive;
+  }
+
+  const candidates = getBranchCandidateKeys(branchIdOrName, branches);
+  for (const key of candidates) {
+    if (typeof cat.statusPerCabang[key] === 'boolean') {
+      return cat.statusPerCabang[key];
+    }
+  }
+
+  const lowerCandidates = new Set(candidates.map((c) => c.toLowerCase()));
+  for (const [key, val] of Object.entries(cat.statusPerCabang)) {
+    if (typeof val === 'boolean' && lowerCandidates.has(key.trim().toLowerCase())) {
+      return val;
+    }
+  }
+
+  return globalActive;
+}
+
+/**
+ * Checks if a raw material (BahanBaku) is active for a specific branch (or globally when branchIdOrName is omitted / DC PUSAT).
+ * - If master `bahan.status === 'Nonaktif'`, it is inactive everywhere.
+ * - Otherwise, checks `bahan.statusPerCabang` for the branch (`'Aktif'` | `'Nonaktif'`), defaulting to `'Aktif'`.
+ */
+export function isBahanActiveForBranch(
+  bahan: BahanBaku,
+  branchIdOrName: string | undefined,
+  branches: DataCabang[] = []
+): boolean {
+  if (bahan.status === 'Nonaktif') {
+    return false;
+  }
+  if (!branchIdOrName || isPusatBranch(branchIdOrName, branches)) {
+    return true;
+  }
+  if (!bahan.statusPerCabang) {
+    return true;
+  }
+
+  const candidates = getBranchCandidateKeys(branchIdOrName, branches);
+  for (const key of candidates) {
+    const val = bahan.statusPerCabang[key];
+    if (val === 'Aktif' || val === 'Nonaktif') {
+      return val !== 'Nonaktif';
+    }
+  }
+
+  const lowerCandidates = new Set(candidates.map((c) => c.toLowerCase()));
+  for (const [key, val] of Object.entries(bahan.statusPerCabang)) {
+    if ((val === 'Aktif' || val === 'Nonaktif') && lowerCandidates.has(key.trim().toLowerCase())) {
+      return val !== 'Nonaktif';
+    }
+  }
+
+  return true;
+}
+
+const BRANCH_STOP_WORDS = new Set(['CABANG', 'OUTLET', 'TOKO', 'WARUNG', 'SEBLAK', 'KEDAI']);
+
+export function sanitizeBranchCode(raw: string): string {
+  return (raw || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 8);
+}
+
+function deriveBaseBranchCode(branchName: string): string {
+  const cleaned = (branchName || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s]/g, ' ')
+    .trim();
+  if (!cleaned) return 'CBG';
+  if (cleaned === 'DC PUSAT' || cleaned === 'PUSAT') return 'DC';
+
+  const tokens = cleaned.split(/\s+/).filter(Boolean);
+  const numericTokens = tokens.filter((t) => /^\d+$/.test(t));
+  const wordTokens = tokens.filter((t) => !/^\d+$/.test(t));
+  const meaningfulWords = wordTokens.filter((t) => !BRANCH_STOP_WORDS.has(t));
+  const targetWords = meaningfulWords.length > 0 ? meaningfulWords : wordTokens;
+
+  let alphaPart = '';
+  if (targetWords.length === 1) {
+    const w = targetWords[0];
+    const first = w[0] || '';
+    const restConsonants = w.slice(1).replace(/[AEIOU]/g, '');
+    alphaPart = (first + restConsonants).slice(0, 3);
+    if (alphaPart.length < 3) {
+      alphaPart = w.slice(0, 3);
+    }
+  } else if (targetWords.length > 1) {
+    alphaPart = targetWords.map((w) => w[0]).join('').slice(0, 3);
+    if (alphaPart.length < 3 && targetWords[0]) {
+      alphaPart = (alphaPart + targetWords[0].slice(1)).slice(0, 3);
+    }
+  } else {
+    alphaPart = 'CB';
+  }
+
+  const numSuffix = numericTokens.length > 0 ? numericTokens[numericTokens.length - 1].slice(0, 3) : '';
+  const combined = sanitizeBranchCode(`${alphaPart}${numSuffix}`);
+  return combined || 'CBG';
+}
+
+function buildUniqueBranchCodeState(branches: DataCabang[] = []): {
+  codeByKey: Map<string, string>;
+  usedCodes: Set<string>;
+} {
+  const codeByKey = new Map<string, string>();
+  const usedCodes = new Set<string>();
+
+  branches.forEach((b) => {
+    const rawCode = sanitizeBranchCode(b.kode || '');
+    const base = rawCode || deriveBaseBranchCode(b.nama || b.name || b.id || '');
+    let candidate = base;
+    let suffix = 2;
+    while (usedCodes.has(candidate)) {
+      const suffixStr = String(suffix);
+      candidate = `${base.slice(0, Math.max(1, 8 - suffixStr.length))}${suffixStr}`;
+      suffix += 1;
+    }
+    usedCodes.add(candidate);
+
+    const keys = [b.branchId, b.id, b.nama, b.name].filter((k): k is string => Boolean(k && k.trim()));
+    keys.forEach((k) => {
+      codeByKey.set(k.trim().toLowerCase(), candidate);
+    });
+  });
+
+  return { codeByKey, usedCodes };
+}
+
+/**
+ * Generates a collision-free unique branch code suggestion for a branch name.
+ */
+export function getSuggestedBranchCode(
+  branchName: string,
+  branches: DataCabang[] = [],
+  excludeBranchId?: string
+): string {
+  const otherBranches = excludeBranchId
+    ? branches.filter((b) => b.id !== excludeBranchId && b.branchId !== excludeBranchId)
+    : branches;
+  const { usedCodes } = buildUniqueBranchCodeState(otherBranches);
+  const base = deriveBaseBranchCode(branchName);
+  let candidate = base;
+  let suffix = 2;
+  while (usedCodes.has(candidate)) {
+    const suffixStr = String(suffix);
+    candidate = `${base.slice(0, Math.max(1, 8 - suffixStr.length))}${suffixStr}`;
+    suffix += 1;
+  }
+  return candidate;
+}
+
+/**
+ * Resolves the guaranteed-unique order code prefix for a branch (e.g., PDH01, BJS02, CWL03).
+ */
+export function getBranchOrderCode(
+  branchIdOrName: string | undefined,
+  branches: DataCabang[] = []
+): string {
+  const { codeByKey, usedCodes } = buildUniqueBranchCodeState(branches);
+  const trimmed = (branchIdOrName || '').trim();
+  if (trimmed) {
+    const resolvedBranch = getBranchById(trimmed, branches);
+    if (resolvedBranch) {
+      const lookupKeys = [
+        resolvedBranch.branchId,
+        resolvedBranch.id,
+        resolvedBranch.nama,
+        resolvedBranch.name,
+      ].filter((k): k is string => Boolean(k && k.trim()));
+      for (const k of lookupKeys) {
+        const hit = codeByKey.get(k.trim().toLowerCase());
+        if (hit) return hit;
+      }
+    }
+    const directHit = codeByKey.get(trimmed.toLowerCase());
+    if (directHit) return directHit;
+  }
+
+  const base = deriveBaseBranchCode(trimmed || 'ORD');
+  let candidate = base;
+  let suffix = 2;
+  while (usedCodes.has(candidate)) {
+    const suffixStr = String(suffix);
+    candidate = `${base.slice(0, Math.max(1, 8 - suffixStr.length))}${suffixStr}`;
+    suffix += 1;
+  }
+  return candidate;
+}
+
+const ORDER_RANDOM_CHARS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+
+function generateRandomOrderSuffix(length = 4): string {
+  const bytes = new Uint8Array(length);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  let out = '';
+  for (let i = 0; i < length; i++) {
+    out += ORDER_RANDOM_CHARS[bytes[i] % ORDER_RANDOM_CHARS.length];
+  }
+  return out;
+}
+
+/**
+ * Generates an automatic randomized unique order number scoped to a branch (e.g., PDH01-7K4M).
+ * Guaranteed not to collide with any existing transaction order number.
+ */
+export function generateBranchOrderNumber(
+  branchIdOrName: string | undefined,
+  transaksiList: Transaksi[],
+  _todayStr: string,
+  branches: DataCabang[] = []
+): string {
+  const branchCode = getBranchOrderCode(branchIdOrName, branches);
+  const existingCodes = new Set(
+    transaksiList
+      .map((t) => (t.nomorPesanan || '').trim().toUpperCase())
+      .filter(Boolean)
+  );
+
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const candidate = `${branchCode}-${generateRandomOrderSuffix(4)}`;
+    if (!existingCodes.has(candidate)) {
+      return candidate;
+    }
+  }
+
+  // Fallback with 6-character suffix if 50 attempts somehow collide
+  let fallback = `${branchCode}-${generateRandomOrderSuffix(6)}`;
+  while (existingCodes.has(fallback)) {
+    fallback = `${branchCode}-${generateRandomOrderSuffix(6)}`;
+  }
+  return fallback;
+}
+

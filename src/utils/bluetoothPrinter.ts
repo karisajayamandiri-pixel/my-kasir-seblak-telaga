@@ -289,7 +289,8 @@ export const buildReceiptEscPos = (
   b.divider('=');
 
   // NOMOR PESANAN / ANTRIAN (Besar & Tebal agar mudah dibaca)
-  const orderNumber = trx.nomorPesanan || (trx.takeAwayId ? trx.takeAwayId : '#01');
+  const orderNumber =
+    trx.nomorPesanan || trx.takeAwayId || (branchInfo?.kode ? `${branchInfo.kode}-001` : '#01');
   b.align('center');
   b.bold(true).size('double').line(`PESANAN ${orderNumber}`);
   b.bold(false).size('normal');
@@ -417,7 +418,8 @@ export const buildKitchenTicketEscPos = (
   b.divider('=');
 
   // NOMOR PESANAN / ANTRIAN (Besar & Tebal)
-  const orderNumber = trx.nomorPesanan || (trx.takeAwayId ? trx.takeAwayId : '#01');
+  const orderNumber =
+    trx.nomorPesanan || trx.takeAwayId || (branchInfo?.kode ? `${branchInfo.kode}-001` : '#01');
   b.align('center');
   b.bold(true).size('double').line(`NO: ${orderNumber}`);
   b.bold(false).size('normal');

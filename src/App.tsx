@@ -33,6 +33,7 @@ import {
   SplashSettings,
   GajiKaryawanSetting,
   SetoranToko,
+  ReturBahanBaku,
   OWNER_EMAIL,
   FullResetOptions,
   FullResetResult,
@@ -90,6 +91,7 @@ import {
   firestoreSaveManifestSettings,
   firestoreSaveSetoranToko,
   firestoreClearSetoranTokoPhoto,
+  firestoreSaveReturBahan,
   subscribeToSplashSettings,
 } from './services/firestoreSync';
 import { testConnection } from './firebase';
@@ -116,6 +118,7 @@ import { LaporanView } from './components/LaporanView';
 import { PesananView, normalizeStatusPesanan, getStatusRank } from './components/PesananView';
 import { PengaturanView } from './components/PengaturanView';
 import { SetoranTokoView } from './components/SetoranTokoView';
+import { ReturBahanView } from './components/ReturBahanView';
 import { PrintModal, PrintDocumentType } from './components/PrintModal';
 import { ResetTotalModal } from './components/ResetTotalModal';
 import { ContohGrafikMode } from './components/GrafikOmsetHarianCard';
@@ -229,6 +232,10 @@ export default function App() {
   // Setoran Toko dari Cabang via Driver ke DC Pusat
   const [setoranTokoList, setSetoranTokoList] = useState<SetoranToko[]>(() =>
     loadFromStorage<SetoranToko[]>(STORAGE_KEYS.SETORAN_TOKO, [])
+  );
+  // Retur Bahan Baku (khusus bahan baku tidak layak pakai / jual)
+  const [returBahanList, setReturBahanList] = useState<ReturBahanBaku[]>(() =>
+    loadFromStorage<ReturBahanBaku[]>(STORAGE_KEYS.RETUR_BAHAN, [])
   );
   const setoranTokoRef = useRef(setoranTokoList);
   useEffect(() => {
@@ -483,6 +490,10 @@ export default function App() {
       onSetoranToko: (list) => {
         setSetoranTokoList(list);
         saveToStorage(STORAGE_KEYS.SETORAN_TOKO, list);
+      },
+      onReturBahan: (list) => {
+        setReturBahanList(list);
+        saveToStorage(STORAGE_KEYS.RETUR_BAHAN, list);
       },
     });
 
@@ -1015,46 +1026,145 @@ export default function App() {
     });
   };
 
-  // Retur Transaksi Handler (Kembalikan stok cabang)
-  const handleReturTransaksi = (trxId: string, alasan: string) => {
-    const targetTrx = transaksiList.find((t) => t.id === trxId);
-    if (!targetTrx || targetTrx.status === 'Retur') return;
-
-    const currentCabang = getBranchName(targetTrx.cabang, dataCabangList) as Exclude<Cabang, 'DC PUSAT'>;
-    const branchStock = { ...(stokCabang[currentCabang] || stokCabang[targetTrx.cabang] || {}) };
-
-    (targetTrx.items || []).forEach((cartItem) => {
-      (cartItem.resep || []).forEach((recipe) => {
-        const returnedQty = recipe.qtyPakai * cartItem.qty;
-        const current = branchStock[recipe.bahanId] || 0;
-        branchStock[recipe.bahanId] = current + returnedQty;
-      });
+  // Retur Bahan Baku Handlers (Khusus bahan baku tidak layak jual / pakai)
+  const adjustStockForReturBahan = (
+    retur: ReturBahanBaku,
+    direction: 'deduct' | 'restore'
+  ) => {
+    const qtyByBahan = new Map<string, number>();
+    (retur.items || []).forEach((it) => {
+      qtyByBahan.set(it.bahanId, (qtyByBahan.get(it.bahanId) || 0) + (Number(it.qtyRetur) || 0));
     });
+    if (qtyByBahan.size === 0) return;
 
-    setStokCabang((prev) => ({
-      ...prev,
-      [currentCabang]: branchStock,
-    }));
-    firestoreSaveStokCabang(currentCabang, branchStock);
+    const isDc = retur.sumberLokasi === 'DC PUSAT' || retur.cabang === 'DC PUSAT';
+    if (isDc) {
+      const updatedBahanList: BahanBaku[] = [];
+      setBahanBakuList((prev) => {
+        const next = prev.map((b) => {
+          const delta = qtyByBahan.get(b.id) || 0;
+          if (delta <= 0) return b;
+          const nextStok =
+            direction === 'deduct'
+              ? Math.max(0, Number(((b.stokDC || 0) - delta).toFixed(2)))
+              : Number(((b.stokDC || 0) + delta).toFixed(2));
+          const updatedB = { ...b, stokDC: nextStok };
+          updatedBahanList.push(updatedB);
+          return updatedB;
+        });
+        saveToStorage(STORAGE_KEYS.BAHAN_BAKU, next);
+        return next;
+      });
+      updatedBahanList.forEach((ub) => {
+        void firestoreSaveBahanBaku(ub);
+      });
+      return;
+    }
 
-    const updatedTrx: Transaksi = {
-      ...targetTrx,
-      status: 'Retur',
-      alasanRetur: alasan,
-      waktuRetur: `${getTodayStr()} ${getNowShortTime()}`,
+    const resolvedBranch = getBranchName(retur.cabang, dataCabangList) || retur.cabang;
+    handleUpdateStokCabang((prev) => {
+      const currentKey =
+        prev[resolvedBranch] !== undefined
+          ? resolvedBranch
+          : prev[retur.cabang] !== undefined
+          ? retur.cabang
+          : resolvedBranch;
+      const branchStock = { ...(prev[currentKey] || {}) };
+      qtyByBahan.forEach((delta, bahanId) => {
+        const currentQty = Number(branchStock[bahanId]) || 0;
+        branchStock[bahanId] =
+          direction === 'deduct'
+            ? Math.max(0, Number((currentQty - delta).toFixed(2)))
+            : Number((currentQty + delta).toFixed(2));
+      });
+      return {
+        ...prev,
+        [currentKey]: branchStock,
+      };
+    });
+  };
+
+  const handleAddReturBahan = (newRetur: ReturBahanBaku) => {
+    adjustStockForReturBahan(newRetur, 'deduct');
+    setReturBahanList((prev) => {
+      const next = [newRetur, ...prev];
+      saveToStorage(STORAGE_KEYS.RETUR_BAHAN, next);
+      return next;
+    });
+    void firestoreSaveReturBahan(newRetur);
+
+    const itemSummary = (newRetur.items || [])
+      .map((it) => `${it.namaBahan} (${it.qtyRetur} ${it.satuan} - ${it.kondisi})`)
+      .join(', ');
+    handleAddAuditLog({
+      siapa: currentUser
+        ? `${currentUser.nama} (${currentUser.jabatan})`
+        : `${newRetur.petugasNama} (${newRetur.petugasJabatan || 'Petugas'})`,
+      cabang: newRetur.cabang,
+      aksi: 'Retur Bahan Baku',
+      nominal: newRetur.totalKerugian,
+      keterangan: `${newRetur.noRetur}: ${itemSummary}${newRetur.catatan ? ` | Catatan: ${newRetur.catatan}` : ''}`,
+      tanggal: newRetur.tanggal,
+      jam: newRetur.jam,
+    });
+    showAppToast('success', `Retur bahan baku ${newRetur.noRetur} berhasil disimpan & stok diperbarui.`);
+  };
+
+  const handleVerifikasiReturBahan = (returId: string, catatanVerifikasi?: string) => {
+    const target = returBahanList.find((r) => r.id === returId);
+    if (!target || target.status !== 'Menunggu Verifikasi') return;
+
+    const updated: ReturBahanBaku = {
+      ...target,
+      status: 'Selesai',
+      verifikasiOleh: currentUser ? `${currentUser.nama} (${currentUser.jabatan})` : 'Admin DC Pusat',
+      verifikasiWaktu: `${getTodayStr()} ${getNowShortTime()}`,
+      catatanVerifikasi: catatanVerifikasi?.trim() || target.catatanVerifikasi || 'Disetujui & dicatat selesai',
     };
-    setTransaksiList((prev) =>
-      prev.map((t) => (t.id === trxId ? updatedTrx : t))
-    );
-    firestoreSaveTransaksi(updatedTrx);
+    setReturBahanList((prev) => {
+      const next = prev.map((r) => (r.id === returId ? updated : r));
+      saveToStorage(STORAGE_KEYS.RETUR_BAHAN, next);
+      return next;
+    });
+    void firestoreSaveReturBahan(updated);
 
     handleAddAuditLog({
-      siapa: currentUser ? `${currentUser.nama} (${currentUser.jabatan})` : 'Petugas Kasir',
-      cabang: targetTrx.cabang,
-      aksi: 'Retur Transaksi',
-      nominal: targetTrx.total,
-      keterangan: `Retur Invoice #${targetTrx.invoiceNo}: ${alasan}`,
+      siapa: currentUser ? `${currentUser.nama} (${currentUser.jabatan})` : 'Admin DC Pusat',
+      cabang: target.cabang,
+      aksi: 'Retur Bahan Baku',
+      nominal: target.totalKerugian,
+      keterangan: `Verifikasi Selesai ${target.noRetur}${catatanVerifikasi?.trim() ? ` - ${catatanVerifikasi.trim()}` : ''}`,
     });
+    showAppToast('success', `Retur bahan baku ${target.noRetur} telah diverifikasi selesai.`);
+  };
+
+  const handleBatalkanReturBahan = (returId: string, alasanBatal?: string) => {
+    const target = returBahanList.find((r) => r.id === returId);
+    if (!target || target.status === 'Dibatalkan') return;
+
+    adjustStockForReturBahan(target, 'restore');
+    const updated: ReturBahanBaku = {
+      ...target,
+      status: 'Dibatalkan',
+      verifikasiOleh: currentUser ? `${currentUser.nama} (${currentUser.jabatan})` : 'Admin DC Pusat',
+      verifikasiWaktu: `${getTodayStr()} ${getNowShortTime()}`,
+      catatanVerifikasi: alasanBatal?.trim() || 'Dibatalkan & stok dikembalikan',
+    };
+    setReturBahanList((prev) => {
+      const next = prev.map((r) => (r.id === returId ? updated : r));
+      saveToStorage(STORAGE_KEYS.RETUR_BAHAN, next);
+      return next;
+    });
+    void firestoreSaveReturBahan(updated);
+
+    handleAddAuditLog({
+      siapa: currentUser ? `${currentUser.nama} (${currentUser.jabatan})` : 'Admin DC Pusat',
+      cabang: target.cabang,
+      aksi: 'Retur Bahan Baku',
+      nominal: target.totalKerugian,
+      keterangan: `Pembatalan ${target.noRetur} (Stok dikembalikan)${alasanBatal?.trim() ? `: ${alasanBatal.trim()}` : ''}`,
+    });
+    showAppToast('info', `Retur bahan baku ${target.noRetur} dibatalkan dan stok dikembalikan.`);
   };
 
   // Helper: Kembalikan stok bahan & kemasan ke stok cabang
@@ -1230,7 +1340,7 @@ export default function App() {
       cabang: targetTrx.cabang,
       aksi: isLunas ? 'Pembatalan Pesanan Lunas (Otorisasi Owner/Admin Pusat)' : 'Pembatalan Pesanan Belum Bayar',
       nominal: targetTrx.total,
-      keterangan: `${isLunas ? '[BATAL PESANAN LUNAS - DANA KEMBALI KE PELANGGAN] ' : ''}Batal Pesanan #${targetTrx.nomorPesanan || targetTrx.invoiceNo}: ${alasan}`,
+      keterangan: `${isLunas ? '[BATAL PESANAN LUNAS - DANA KEMBALI KE PELANGGAN] ' : ''}Batal Pesanan #${(targetTrx.nomorPesanan || targetTrx.invoiceNo).replace(/^#/, '')}: ${alasan}`,
     });
   };
 
@@ -1305,7 +1415,7 @@ export default function App() {
       cabang: targetTrx.cabang,
       aksi: 'Ubah Pesanan Belum Bayar',
       nominal: newTotal,
-      keterangan: `Ubah Pesanan #${targetTrx.nomorPesanan || targetTrx.invoiceNo}: ${newItems.length} menu (Total baru: ${formatRupiah(newTotal)})`,
+      keterangan: `Ubah Pesanan #${(targetTrx.nomorPesanan || targetTrx.invoiceNo).replace(/^#/, '')}: ${newItems.length} menu (Total baru: ${formatRupiah(newTotal)})`,
     });
   };
 
@@ -2024,8 +2134,10 @@ export default function App() {
       if (options.permintaanStokCabang) {
         setPermintaanList([]);
         setStokCabang({});
+        setReturBahanList([]);
         saveToStorage(STORAGE_KEYS.PERMINTAAN_BARANG, []);
         saveToStorage(STORAGE_KEYS.STOK_CABANG, {});
+        saveToStorage(STORAGE_KEYS.RETUR_BAHAN, []);
       }
 
       // 4. Surat Jalan DC
@@ -2058,7 +2170,9 @@ export default function App() {
       // 8. Bahan Baku & DC
       if (options.bahanBakuDc) {
         setBahanBakuList([]);
+        setReturBahanList([]);
         saveToStorage(STORAGE_KEYS.BAHAN_BAKU, []);
+        saveToStorage(STORAGE_KEYS.RETUR_BAHAN, []);
       }
 
       // 9. Katalog Menu
@@ -2216,6 +2330,7 @@ export default function App() {
         permintaanList={permintaanList}
         pengeluaranList={pengeluaranList}
         setoranTokoList={setoranTokoList}
+        returBahanList={returBahanList}
         dataCabangList={dataCabangList}
         activeOrdersCount={activeOrdersCount}
         appSettings={appSettings}
@@ -2257,7 +2372,6 @@ export default function App() {
             onUpdateStokCabang={handleUpdateStokCabang}
             transaksiList={transaksiList}
             onAddTransaksi={handleAddTransaksi}
-            onReturTransaksi={handleReturTransaksi}
             tokoState={tokoState}
             absensiList={absensiList}
             onOpenPrintModal={openPrintModal}
@@ -2321,6 +2435,7 @@ export default function App() {
         {activeTab === 'bahanBaku' && isDcPusatOrOwner && (
           <BahanBakuView
             bahanBakuList={bahanBakuList}
+            dataCabangList={dataCabangList}
             appSettings={appSettings}
             onAddBahanBaku={handleAddBahanBaku}
             onUpdateBahanBaku={handleUpdateBahanBaku}
@@ -2341,6 +2456,22 @@ export default function App() {
             absensiList={absensiList}
             onNavigateToTab={setActiveTab}
             onAddPermintaan={handleAddPermintaan}
+          />
+        )}
+
+        {activeTab === 'returBahan' && (
+          <ReturBahanView
+            currentUser={currentUser}
+            bahanBakuList={bahanBakuList}
+            stokCabang={stokCabang}
+            returBahanList={returBahanList}
+            dataCabangList={dataCabangList}
+            tokoState={tokoState}
+            absensiList={absensiList}
+            onNavigateToTab={setActiveTab}
+            onAddReturBahan={handleAddReturBahan}
+            onVerifikasiReturBahan={handleVerifikasiReturBahan}
+            onBatalkanReturBahan={handleBatalkanReturBahan}
           />
         )}
 

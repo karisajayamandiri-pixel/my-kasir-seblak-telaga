@@ -84,6 +84,11 @@ service cloud.firestore {
       allow delete: if canDelete(resource.data);
     }
 
+    match /returBahan/{returId} {
+      allow read, create, update: if true;
+      allow delete: if canDelete(resource.data);
+    }
+
     match /laporanHarian/{lapId} {
       allow read, create, update: if true;
       allow delete: if canDelete(resource.data);

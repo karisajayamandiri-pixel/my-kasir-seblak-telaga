@@ -5,11 +5,11 @@ export const DEFAULT_TAGLINE = 'Pedas Gurih Bikin Nagih';
 export const DEFAULT_LOGO_URL = '/assets/logo-telaga-warna.png';
 
 export const DEFAULT_MENU_CATEGORIES: MenuCategoryItem[] = [
-  { id: 'cat-seblak-kuah', nama: 'Seblak Kuah', deskripsi: 'Menu kuah gurih & pedas nampol' },
-  { id: 'cat-seblak-kering', nama: 'Seblak Kering', deskripsi: 'Menu seblak goreng rempah renyah' },
-  { id: 'cat-topping-tambahan', nama: 'Topping Tambahan', deskripsi: 'Pilihan aneka isian dan topping' },
-  { id: 'cat-minuman-segar', nama: 'Minuman Segar', deskripsi: 'Es teh, jus, dan pelepas dahaga' },
-  { id: 'cat-paket-hemat', nama: 'Paket Hemat', deskripsi: 'Bundling makan + minum hemat' },
+  { id: 'cat-seblak-kuah', nama: 'Seblak Kuah', deskripsi: 'Menu kuah gurih & pedas nampol', aktif: true },
+  { id: 'cat-seblak-kering', nama: 'Seblak Kering', deskripsi: 'Menu seblak goreng rempah renyah', aktif: true },
+  { id: 'cat-topping-tambahan', nama: 'Topping Tambahan', deskripsi: 'Pilihan aneka isian dan topping', aktif: true },
+  { id: 'cat-minuman-segar', nama: 'Minuman Segar', deskripsi: 'Es teh, jus, dan pelepas dahaga', aktif: true },
+  { id: 'cat-paket-hemat', nama: 'Paket Hemat', deskripsi: 'Bundling makan + minum hemat', aktif: true },
 ];
 
 export function normalizeMenuCategories(raw?: Array<Partial<MenuCategoryItem> | string> | null): MenuCategoryItem[] {
@@ -29,9 +29,24 @@ export function normalizeMenuCategories(raw?: Array<Partial<MenuCategoryItem> | 
         ? item.id
         : `cat-${key.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || idx}`;
     const deskripsi = typeof item === 'object' ? (item?.deskripsi || '').trim() : '';
+    const aktif = typeof item === 'object' && typeof item?.aktif === 'boolean' ? item.aktif : true;
+    let statusPerCabang: Record<string, boolean> | undefined;
+    if (typeof item === 'object' && item?.statusPerCabang && typeof item.statusPerCabang === 'object') {
+      const cleaned: Record<string, boolean> = {};
+      Object.entries(item.statusPerCabang).forEach(([branchKey, val]) => {
+        if (branchKey && typeof val === 'boolean') {
+          cleaned[branchKey] = val;
+        }
+      });
+      if (Object.keys(cleaned).length > 0) {
+        statusPerCabang = cleaned;
+      }
+    }
     result.push({
       id,
       nama,
+      aktif,
+      ...(statusPerCabang ? { statusPerCabang } : {}),
       ...(deskripsi ? { deskripsi } : {}),
     });
   });

@@ -5,7 +5,7 @@ import {
   Minus,
   Trash2,
   Printer,
-  RotateCcw,
+  Receipt,
   Search,
   CheckCircle,
   AlertCircle,
@@ -67,6 +67,10 @@ import {
   isTokoClosedToday,
   getActiveShiftForBranch,
   isShiftOpenForBranch,
+  isCategoryActiveForBranch,
+  isBahanActiveForBranch,
+  generateBranchOrderNumber,
+  isSameBranch,
 } from '../utils/branchHelper';
 import { DEFAULT_BUSINESS_NAME, normalizeMenuCategories } from '../utils/theme';
 
@@ -78,7 +82,6 @@ interface PosViewProps {
   onUpdateStokCabang: (newStok: StokCabangMap) => void;
   transaksiList: Transaksi[];
   onAddTransaksi: (trx: Transaksi) => void;
-  onReturTransaksi: (trxId: string, alasan: string) => void;
   tokoState: AllTokoState;
   absensiList: Absensi[];
   onOpenPrintModal: (type: PrintDocumentType, data: any) => void;
@@ -96,7 +99,6 @@ export const PosView: React.FC<PosViewProps> = ({
   onUpdateStokCabang,
   transaksiList,
   onAddTransaksi,
-  onReturTransaksi,
   tokoState,
   absensiList,
   onOpenPrintModal,
@@ -235,17 +237,22 @@ export const PosView: React.FC<PosViewProps> = ({
     }
   };
 
-  // Nomor antrian / pesanan otomatis untuk semua tipe pesanan (Dine In, Take Away, Delivery)
+  // Nomor antrian / pesanan otomatis dengan kode unik setiap cabang (Dine In, Take Away, Delivery)
   const generateNewOrderNumber = () => {
-    const todayCount = transaksiList.filter(
-      (t) => t.tanggal === today
-    ).length;
-    return `#${(todayCount + 1).toString().padStart(2, '0')}`;
+    return generateBranchOrderNumber(
+      currentBranchName || currentUser.cabang,
+      transaksiList,
+      today,
+      dataCabangList
+    );
   };
 
   const generateNewTakeAwayId = () => {
     const todayCount = transaksiList.filter(
-      (t) => t.tanggal === today && t.tipePesanan === 'Take Away'
+      (t) =>
+        t.tanggal === today &&
+        t.tipePesanan === 'Take Away' &&
+        isSameBranch(t.cabang, currentBranchName || currentUser.cabang, dataCabangList)
     ).length;
     return `TA-${(todayCount + 1).toString().padStart(2, '0')}`;
   };
@@ -264,24 +271,36 @@ export const PosView: React.FC<PosViewProps> = ({
     distKm: number;
   } | null>(null);
 
-  // Retur Modal state
-  const [returTarget, setReturTarget] = useState<Transaksi | null>(null);
-  const [alasanRetur, setAlasanRetur] = useState<string>('');
-
-  // Dynamic categories from appSettings + any extra categories used by existing menu items
+  // Dynamic categories from appSettings + any extra active categories used by existing menu items (filtered per branch)
   const configuredCategories = normalizeMenuCategories(appSettings?.kategoriMenu);
+  const activeBranchKeyForFilter =
+    currentBranch?.branchId || currentBranch?.id || currentUser.branchId || currentBranchName || currentUser.cabang;
+
+  const inactiveCategoryNames = useMemo(
+    () =>
+      new Set(
+        configuredCategories
+          .filter((c) => !isCategoryActiveForBranch(c, activeBranchKeyForFilter, dataCabangList))
+          .map((c) => c.nama.trim().toLowerCase())
+      ),
+    [configuredCategories, activeBranchKeyForFilter, dataCabangList]
+  );
+
   const categories = useMemo(() => {
-    const names = configuredCategories.map((c) => c.nama);
+    const names = configuredCategories
+      .filter((c) => isCategoryActiveForBranch(c, activeBranchKeyForFilter, dataCabangList))
+      .map((c) => c.nama);
     const seen = new Set(names.map((n) => n.toLowerCase()));
     katalogList.forEach((item) => {
       const kat = (item.kategori || '').trim();
-      if (kat && !seen.has(kat.toLowerCase())) {
-        seen.add(kat.toLowerCase());
+      const katLower = kat.toLowerCase();
+      if (kat && !seen.has(katLower) && !inactiveCategoryNames.has(katLower)) {
+        seen.add(katLower);
         names.push(kat);
       }
     });
     return ['Semua', ...names];
-  }, [configuredCategories, katalogList]);
+  }, [configuredCategories, katalogList, inactiveCategoryNames, activeBranchKeyForFilter, dataCabangList]);
 
   useEffect(() => {
     if (!categories.includes(selectedCategory)) {
@@ -647,13 +666,19 @@ export const PosView: React.FC<PosViewProps> = ({
     // Jika Take Away atau Delivery Order, pastikan kemasan utama juga berkurang jika belum ada di resep menu
     if (tipePesanan !== 'Dine In') {
       const kemasanBowl = bahanBakuList.find(
-        (b) => (b.kategori === 'Kemasan' && b.nama.toLowerCase().includes('bowl')) || b.id === 'bhn-17'
+        (b) =>
+          isBahanActiveForBranch(b, activeBranchKeyForFilter, dataCabangList) &&
+          ((b.kategori === 'Kemasan' && b.nama.toLowerCase().includes('bowl')) || b.id === 'bhn-17')
       );
       const kemasanPlastik = bahanBakuList.find(
-        (b) => (b.kategori === 'Kemasan' && b.nama.toLowerCase().includes('plastik')) || b.id === 'bhn-18'
+        (b) =>
+          isBahanActiveForBranch(b, activeBranchKeyForFilter, dataCabangList) &&
+          ((b.kategori === 'Kemasan' && b.nama.toLowerCase().includes('plastik')) || b.id === 'bhn-18')
       );
       const kemasanCup = bahanBakuList.find(
-        (b) => (b.kategori === 'Kemasan' && b.nama.toLowerCase().includes('cup')) || b.id === 'bhn-19'
+        (b) =>
+          isBahanActiveForBranch(b, activeBranchKeyForFilter, dataCabangList) &&
+          ((b.kategori === 'Kemasan' && b.nama.toLowerCase().includes('cup')) || b.id === 'bhn-19')
       );
 
       cart.forEach((cartItem) => {
@@ -762,14 +787,6 @@ export const PosView: React.FC<PosViewProps> = ({
     );
   });
 
-  // Retur submit
-  const handleConfirmRetur = () => {
-    if (!returTarget || !alasanRetur.trim()) return;
-    onReturTransaksi(returTarget.id, alasanRetur.trim());
-    setReturTarget(null);
-    setAlasanRetur('');
-  };
-
   return (
     <div className="space-y-4">
       {/* Warning banner on Riwayat tab if POS operational prerequisites are incomplete */}
@@ -843,8 +860,8 @@ export const PosView: React.FC<PosViewProps> = ({
                 : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
             }`}
           >
-            <RotateCcw className="w-4 h-4" />
-            <span>Riwayat Transaksi & Retur</span>
+            <Receipt className="w-4 h-4" />
+            <span>Riwayat Transaksi</span>
             <span className={`text-[10px] font-normal ${activeSubTab === 'riwayat' ? 'text-white/80' : 'text-slate-400 dark:text-slate-500'}`}>
               ({riwayatList.length})
             </span>
@@ -1974,7 +1991,7 @@ export const PosView: React.FC<PosViewProps> = ({
         </div>
         )
       ) : (
-        /* TAB: RIWAYAT TRANSAKSI & RETUR */
+        /* TAB: RIWAYAT TRANSAKSI */
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
@@ -1982,7 +1999,7 @@ export const PosView: React.FC<PosViewProps> = ({
                 Riwayat Transaksi POS ({currentUser.cabang})
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Daftar semua transaksi yang tercatat di cabang ini. Tersedia Cetak Ulang Struk dan Retur.
+                Daftar semua transaksi yang tercatat di cabang ini. Tersedia Cetak Ulang Struk.
               </p>
             </div>
             <span className="text-xs font-bold px-3 py-1 bg-slate-100 dark:bg-slate-800 rounded-full text-slate-600 dark:text-slate-300">
@@ -2013,7 +2030,12 @@ export const PosView: React.FC<PosViewProps> = ({
                   {riwayatList.slice().reverse().map((trx) => (
                     <tr key={trx.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/60">
                       <td className="py-3 px-3 font-bold text-slate-800 dark:text-slate-100">
-                        {trx.invoiceNo}
+                        <div>{trx.invoiceNo}</div>
+                        {trx.nomorPesanan && (
+                          <div className="text-[10px] font-black text-orange-600 dark:text-orange-400">
+                            No. Pesanan: {trx.nomorPesanan}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
                         <div>{trx.tanggal}</div>
@@ -2076,20 +2098,6 @@ export const PosView: React.FC<PosViewProps> = ({
                           >
                             <Printer className="w-3.5 h-3.5" />
                           </button>
-
-                          {trx.status === 'Sukses' && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setReturTarget(trx);
-                                setAlasanRetur('');
-                              }}
-                              className="p-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 transition cursor-pointer"
-                              title="Retur Transaksi (Kembalikan Stok Cabang)"
-                            >
-                              <RotateCcw className="w-3.5 h-3.5" />
-                            </button>
-                          )}
                         </div>
                       </td>
                     </tr>
@@ -2402,55 +2410,6 @@ export const PosView: React.FC<PosViewProps> = ({
         </div>
       )}
 
-      {/* MODAL: Retur Transaksi Confirmation */}
-      {returTarget && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[92dvh] overflow-y-auto">
-            <div className="flex items-center gap-2.5 text-rose-600 dark:text-rose-400">
-              <RotateCcw className="w-5 h-5" />
-              <h3 className="font-black text-slate-800 dark:text-slate-100 text-base">
-                Retur Transaksi {returTarget.invoiceNo}
-              </h3>
-            </div>
-
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Tindakan ini akan membatalkan transaksi dan <strong>mengembalikan seluruh stok bahan baku</strong> cabang ini sesuai resep yang dibeli.
-            </p>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">
-                Alasan Retur / Pembatalan <span className="text-rose-500">*</span>:
-              </label>
-              <textarea
-                required
-                rows={3}
-                placeholder="Contoh: Salah input pesanan / pelanggan membatalkan..."
-                value={alasanRetur}
-                onChange={(e) => setAlasanRetur(e.target.value)}
-                className="w-full p-2.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-rose-500"
-              />
-            </div>
-
-            <div className="flex gap-2 justify-end pt-2">
-              <button
-                type="button"
-                onClick={() => setReturTarget(null)}
-                className="px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-xl cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={!alasanRetur.trim()}
-                onClick={handleConfirmRetur}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 text-white text-xs font-bold rounded-xl cursor-pointer transition shadow-xs"
-              >
-                Konfirmasi Retur & Kembalikan Stok
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
       {/* MODAL: In-App Notice (Replaces browser alert()) */}
       {posNotice && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
