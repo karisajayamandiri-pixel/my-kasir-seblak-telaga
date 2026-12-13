@@ -579,6 +579,17 @@ export type ThemeColorId =
 
 export type ThemeMode = 'light' | 'dark';
 
+export interface NavbarCustomColors {
+  useCustom: boolean;
+  bannerFrom: string;
+  bannerTo: string;
+  bannerText: string;
+  tabBarBg: string;
+  tabText: string;
+  tabActiveBg: string;
+  tabActiveText: string;
+}
+
 export interface AppSettings {
   id: string;
   namaUsaha: string;
@@ -586,6 +597,7 @@ export interface AppSettings {
   logoUrl: string;
   temaWarna: ThemeColorId;
   modeTampilan: ThemeMode;
+  navbarSettings?: NavbarCustomColors;
   tarifDelivery1Km?: number; // Biaya pengiriman dasar (default: 2500 atau 3000)
   tarifDeliveryPer500m?: number; // Tambahan biaya per 0.5 km (default: 500)
   kategoriMenu?: MenuCategoryItem[]; // Daftar kategori menu katalog & POS yang dapat ditambah/edit/hapus

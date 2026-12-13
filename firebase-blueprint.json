@@ -361,6 +361,7 @@
         "logoUrl": { "type": "string" },
         "temaWarna": { "type": "string", "enum": ["sunset", "ocean", "emerald", "royal", "amber", "slate"] },
         "modeTampilan": { "type": "string", "enum": ["light", "dark"] },
+        "navbarSettings": { "type": "object", "description": "Pengaturan warna kustom navigator bar (banner atas dan baris tab menu)" },
         "tarifDelivery1Km": { "type": "number" },
         "tarifDeliveryPer500m": { "type": "number" },
         "kategoriMenu": { "type": "array", "description": "Daftar pilihan kategori menu katalog & POS beserta status aktif/nonaktif global dan per cabang" },

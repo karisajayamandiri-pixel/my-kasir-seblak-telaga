@@ -171,9 +171,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   }
 
   return (
-    <header className="sticky top-0 z-40 bg-white dark:bg-slate-900 border-b border-orange-100 dark:border-slate-800 shadow-sm no-print transition-colors">
+    <header className="sticky top-0 z-40 nav-header-shell border-b shadow-sm no-print transition-colors">
       {/* Top Banner */}
-      <div className="brand-gradient text-white px-4 py-2.5">
+      <div className="nav-banner-bg px-4 py-2.5 transition-colors">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2.5 font-bold tracking-wide min-w-0">
             <img
@@ -188,26 +188,26 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <div className="flex items-center gap-1.5 bg-black/20 px-2.5 py-1.5 rounded-lg whitespace-nowrap shrink-0">
-              <Store className="w-3.5 h-3.5 text-amber-200 shrink-0" />
-              <span className="font-semibold text-amber-100">Tugas:</span>
-              <span className="font-bold underline decoration-amber-300 decoration-2">
+            <div className="nav-banner-chip flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg whitespace-nowrap shrink-0">
+              <Store className="w-3.5 h-3.5 opacity-90 shrink-0" />
+              <span className="font-semibold opacity-85">Tugas:</span>
+              <span className="font-bold underline decoration-current/60 decoration-2">
                 {userBranchName}
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5 bg-black/20 px-2.5 py-1.5 rounded-lg whitespace-nowrap shrink-0">
+            <div className="nav-banner-chip flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg whitespace-nowrap shrink-0">
               {isOwner ? (
-                <Shield className="w-3.5 h-3.5 text-yellow-300 fill-yellow-400 shrink-0" />
+                <Shield className="w-3.5 h-3.5 text-yellow-400 fill-yellow-400 shrink-0" />
               ) : isAdminDc ? (
-                <Shield className="w-3.5 h-3.5 text-red-300 shrink-0" />
+                <Shield className="w-3.5 h-3.5 text-red-400 shrink-0" />
               ) : isSupervisorArea ? (
-                <Shield className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
+                <Shield className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
               ) : (
-                <User className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                <User className="w-3.5 h-3.5 text-sky-400 shrink-0" />
               )}
               <span className="font-semibold">{currentUser.nama}</span>
-              <span className="text-white/80">({currentUser.jabatan})</span>
+              <span className="opacity-80">({currentUser.jabatan})</span>
             </div>
 
             <PWAInstallButton />
@@ -235,8 +235,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={() => setActiveTab(item.id)}
                 className={`relative flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                   isActive
-                    ? 'brand-tab-active'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-orange-600 dark:hover:text-orange-400 hover:bg-orange-50 dark:hover:bg-slate-800'
+                    ? 'nav-tab-active'
+                    : 'nav-tab-idle'
                 }`}
               >
                 <span>{item.label}</span>

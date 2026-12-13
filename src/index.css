@@ -15,6 +15,18 @@
   --brand-login-from: #fffbeb;
   --brand-login-via: #fff7ed;
   --brand-login-to: #fee2e2;
+  --nav-banner-from: #dc2626;
+  --nav-banner-to: #d97706;
+  --nav-banner-text: #ffffff;
+  --nav-banner-chip-bg: rgba(0, 0, 0, 0.2);
+  --nav-tabbar-bg: #ffffff;
+  --nav-tabbar-border: rgba(15, 23, 42, 0.09);
+  --nav-tab-text: #475569;
+  --nav-tab-hover-bg: rgba(15, 23, 42, 0.06);
+  --nav-tab-hover-text: #ea580c;
+  --nav-tab-active-bg: #ea580c;
+  --nav-tab-active-text: #ffffff;
+  --nav-tab-active-ring: rgba(234, 88, 12, 0.35);
 }
 
 .brand-gradient {
@@ -33,6 +45,36 @@
   background-color: var(--brand-primary);
   color: #ffffff;
   box-shadow: 0 2px 8px -2px var(--brand-ring);
+}
+
+.nav-header-shell {
+  background-color: var(--nav-tabbar-bg);
+  border-color: var(--nav-tabbar-border);
+}
+
+.nav-banner-bg {
+  background-image: linear-gradient(to right, var(--nav-banner-from), var(--nav-banner-to));
+  color: var(--nav-banner-text);
+}
+
+.nav-banner-chip {
+  background-color: var(--nav-banner-chip-bg);
+  color: var(--nav-banner-text);
+}
+
+.nav-tab-idle {
+  color: var(--nav-tab-text);
+}
+
+.nav-tab-idle:hover {
+  background-color: var(--nav-tab-hover-bg);
+  color: var(--nav-tab-hover-text);
+}
+
+.nav-tab-active {
+  background-color: var(--nav-tab-active-bg);
+  color: var(--nav-tab-active-text);
+  box-shadow: 0 2px 8px -2px var(--nav-tab-active-ring);
 }
 
 @layer base {

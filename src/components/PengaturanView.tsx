@@ -25,6 +25,8 @@ import {
   Download,
   BarChart2,
   Clock,
+  SlidersHorizontal,
+  Eye,
 } from 'lucide-react';
 import { ContohGrafikMode } from './GrafikOmsetHarianCard';
 import { usePWAInstall } from '../hooks/usePWAInstall';
@@ -38,6 +40,7 @@ import {
   Absensi,
   AppSettings,
   ManifestSettings,
+  NavbarCustomColors,
   ThemeColorId,
   ThemeMode,
   OWNER_EMAIL,
@@ -50,7 +53,11 @@ import {
   DEFAULT_LOGO_URL,
   DEFAULT_BUSINESS_NAME,
   THEME_COLOR_PRESETS,
+  NAVBAR_COLOR_PRESETS,
   getThemePreset,
+  getDefaultNavbarColorsForTheme,
+  resolveEffectiveNavbarColors,
+  isLightHexColor,
 } from '../utils/theme';
 import {
   DEFAULT_MANIFEST_APP_NAME,
@@ -190,7 +197,27 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
   const [draftBranchDeliveryHours, setDraftBranchDeliveryHours] = useState<
     Record<string, { mulai: string; selesai: string }>
   >({});
+  const [draftNavbar, setDraftNavbar] = useState<NavbarCustomColors>(() => ({
+    ...resolveEffectiveNavbarColors(appSettings),
+    useCustom: Boolean(appSettings.navbarSettings?.useCustom),
+  }));
+  const [draftNavbarHex, setDraftNavbarHex] = useState<
+    Record<keyof Omit<NavbarCustomColors, 'useCustom'>, string>
+  >(() => {
+    const initial = resolveEffectiveNavbarColors(appSettings);
+    return {
+      bannerFrom: initial.bannerFrom,
+      bannerTo: initial.bannerTo,
+      bannerText: initial.bannerText,
+      tabBarBg: initial.tabBarBg,
+      tabText: initial.tabText,
+      tabActiveBg: initial.tabActiveBg,
+      tabActiveText: initial.tabActiveText,
+    };
+  });
+  const [isSavingNavbar, setIsSavingNavbar] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const navPreviewRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -220,7 +247,62 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
     setDraftLogoUrl(appSettings.logoUrl);
     setDraftTarifDelivery1Km(appSettings.tarifDelivery1Km !== undefined ? appSettings.tarifDelivery1Km : 2500);
     setDraftTarifDeliveryPer500m(appSettings.tarifDeliveryPer500m !== undefined ? appSettings.tarifDeliveryPer500m : 500);
-  }, [appSettings.namaUsaha, appSettings.tagline, appSettings.logoUrl, appSettings.tarifDelivery1Km, appSettings.tarifDeliveryPer500m]);
+    const resolvedNav = resolveEffectiveNavbarColors(appSettings);
+    const syncedNav: NavbarCustomColors = {
+      ...resolvedNav,
+      useCustom: Boolean(appSettings.navbarSettings?.useCustom),
+    };
+    setDraftNavbar(syncedNav);
+    setDraftNavbarHex({
+      bannerFrom: syncedNav.bannerFrom,
+      bannerTo: syncedNav.bannerTo,
+      bannerText: syncedNav.bannerText,
+      tabBarBg: syncedNav.tabBarBg,
+      tabText: syncedNav.tabText,
+      tabActiveBg: syncedNav.tabActiveBg,
+      tabActiveText: syncedNav.tabActiveText,
+    });
+  }, [
+    appSettings.namaUsaha,
+    appSettings.tagline,
+    appSettings.logoUrl,
+    appSettings.tarifDelivery1Km,
+    appSettings.tarifDeliveryPer500m,
+    appSettings.temaWarna,
+    appSettings.modeTampilan,
+    appSettings.navbarSettings,
+  ]);
+
+  useEffect(() => {
+    const el = navPreviewRef.current;
+    if (!el) return;
+    const effective = draftNavbar.useCustom
+      ? draftNavbar
+      : getDefaultNavbarColorsForTheme(appSettings.temaWarna, appSettings.modeTampilan);
+    const bannerLight = isLightHexColor(effective.bannerFrom);
+    const tabBarLight = isLightHexColor(effective.tabBarBg);
+    el.style.setProperty('--nav-banner-from', effective.bannerFrom);
+    el.style.setProperty('--nav-banner-to', effective.bannerTo);
+    el.style.setProperty('--nav-banner-text', effective.bannerText);
+    el.style.setProperty(
+      '--nav-banner-chip-bg',
+      bannerLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(0, 0, 0, 0.2)'
+    );
+    el.style.setProperty('--nav-tabbar-bg', effective.tabBarBg);
+    el.style.setProperty(
+      '--nav-tabbar-border',
+      tabBarLight ? 'rgba(15, 23, 42, 0.09)' : 'rgba(255, 255, 255, 0.12)'
+    );
+    el.style.setProperty('--nav-tab-text', effective.tabText);
+    el.style.setProperty(
+      '--nav-tab-hover-bg',
+      tabBarLight ? 'rgba(15, 23, 42, 0.06)' : 'rgba(255, 255, 255, 0.09)'
+    );
+    el.style.setProperty('--nav-tab-hover-text', effective.tabActiveBg);
+    el.style.setProperty('--nav-tab-active-bg', effective.tabActiveBg);
+    el.style.setProperty('--nav-tab-active-text', effective.tabActiveText);
+    el.style.setProperty('--nav-tab-active-ring', 'rgba(15, 23, 42, 0.2)');
+  }, [draftNavbar, appSettings.temaWarna, appSettings.modeTampilan]);
 
   // Reset & notification states
   const [isResetting, setIsResetting] = useState(false);
@@ -382,6 +464,114 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
         type: 'error',
         text: err?.message || 'Gagal mengubah mode tampilan.',
       });
+    }
+  };
+
+  const updateDraftNavbarField = (
+    field: keyof Omit<NavbarCustomColors, 'useCustom'>,
+    rawValue: string
+  ) => {
+    const clean = rawValue.toUpperCase().replace(/[^#0-9A-F]/g, '');
+    const withHash = clean.length > 0 && !clean.startsWith('#') ? `#${clean}` : clean;
+    setDraftNavbarHex((prev) => ({ ...prev, [field]: withHash.slice(0, 7) }));
+    if (isValidHexColor(withHash)) {
+      setDraftNavbar((prev) => ({
+        ...prev,
+        useCustom: true,
+        [field]: withHash,
+      }));
+    }
+  };
+
+  const handleApplyNavbarPreset = (colors: Omit<NavbarCustomColors, 'useCustom'>) => {
+    setDraftNavbar({
+      useCustom: true,
+      ...colors,
+    });
+    setDraftNavbarHex({ ...colors });
+  };
+
+  const handleSaveNavbarSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const colorFields: Array<keyof Omit<NavbarCustomColors, 'useCustom'>> = [
+      'bannerFrom',
+      'bannerTo',
+      'bannerText',
+      'tabBarBg',
+      'tabText',
+      'tabActiveBg',
+      'tabActiveText',
+    ];
+    for (const key of colorFields) {
+      if (!isValidHexColor(draftNavbarHex[key])) {
+        setStatusMessage({
+          type: 'error',
+          text: 'Pastikan seluruh kode warna Navigator Bar berformat HEX 6 digit yang valid (contoh: #EA580C).',
+        });
+        return;
+      }
+    }
+
+    setIsSavingNavbar(true);
+    setStatusMessage(null);
+    try {
+      const nextNavbar: NavbarCustomColors = {
+        useCustom: draftNavbar.useCustom,
+        bannerFrom: draftNavbarHex.bannerFrom.toUpperCase(),
+        bannerTo: draftNavbarHex.bannerTo.toUpperCase(),
+        bannerText: draftNavbarHex.bannerText.toUpperCase(),
+        tabBarBg: draftNavbarHex.tabBarBg.toUpperCase(),
+        tabText: draftNavbarHex.tabText.toUpperCase(),
+        tabActiveBg: draftNavbarHex.tabActiveBg.toUpperCase(),
+        tabActiveText: draftNavbarHex.tabActiveText.toUpperCase(),
+      };
+      await onSaveAppSettings({
+        ...appSettings,
+        navbarSettings: nextNavbar,
+      });
+      const msg = nextNavbar.useCustom
+        ? 'Warna kustom Navigator Bar berhasil disimpan & langsung diterapkan ke seluruh perangkat.'
+        : 'Navigator Bar diatur mengikuti tema tampilan aplikasi secara otomatis.';
+      setStatusMessage({ type: 'success', text: msg });
+      showSuccessToast('Navigator Bar Diperbarui', msg);
+    } catch (err: any) {
+      setStatusMessage({
+        type: 'error',
+        text: err?.message || 'Gagal menyimpan pengaturan warna Navigator Bar.',
+      });
+    } finally {
+      setIsSavingNavbar(false);
+    }
+  };
+
+  const handleResetNavbarToTheme = async () => {
+    const themeDefaults = getDefaultNavbarColorsForTheme(appSettings.temaWarna, appSettings.modeTampilan);
+    setDraftNavbar({ ...themeDefaults, useCustom: false });
+    setDraftNavbarHex({
+      bannerFrom: themeDefaults.bannerFrom,
+      bannerTo: themeDefaults.bannerTo,
+      bannerText: themeDefaults.bannerText,
+      tabBarBg: themeDefaults.tabBarBg,
+      tabText: themeDefaults.tabText,
+      tabActiveBg: themeDefaults.tabActiveBg,
+      tabActiveText: themeDefaults.tabActiveText,
+    });
+    setIsSavingNavbar(true);
+    try {
+      await onSaveAppSettings({
+        ...appSettings,
+        navbarSettings: { ...themeDefaults, useCustom: false },
+      });
+      const msg = 'Warna Navigator Bar dikembalikan mengikuti tema aplikasi aktif.';
+      setStatusMessage({ type: 'success', text: msg });
+      showSuccessToast('Navigator Bar Direset', msg);
+    } catch (err: any) {
+      setStatusMessage({
+        type: 'error',
+        text: err?.message || 'Gagal mereset pengaturan Navigator Bar.',
+      });
+    } finally {
+      setIsSavingNavbar(false);
     }
   };
 
@@ -1527,6 +1717,338 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* SECTION 2B: PENGATURAN WARNA NAVIGATOR BAR */}
+      <form
+        onSubmit={handleSaveNavbarSettings}
+        className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-6"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
+          <div>
+            <h3 className="font-black text-base text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <SlidersHorizontal className="w-5 h-5 text-orange-600 dark:text-orange-400" />
+              <span>Pengaturan Warna Navigator Bar</span>
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Sesuaikan warna banner header atas dan baris menu navigasi secara bebas atau gunakan kombinasi warna siap pakai.
+            </p>
+          </div>
+          <span
+            className={`px-3 py-1 rounded-lg text-[11px] font-extrabold border self-start sm:self-auto ${
+              draftNavbar.useCustom
+                ? 'bg-orange-50 dark:bg-orange-950/60 border-orange-200 dark:border-orange-800 text-orange-700 dark:text-orange-300'
+                : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            {draftNavbar.useCustom ? 'Mode Warna Kustom' : 'Mengikuti Tema Utama'}
+          </span>
+        </div>
+
+        {/* Mode Toggle */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              const themeDefaults = getDefaultNavbarColorsForTheme(appSettings.temaWarna, appSettings.modeTampilan);
+              setDraftNavbar({ ...themeDefaults, useCustom: false });
+              setDraftNavbarHex({
+                bannerFrom: themeDefaults.bannerFrom,
+                bannerTo: themeDefaults.bannerTo,
+                bannerText: themeDefaults.bannerText,
+                tabBarBg: themeDefaults.tabBarBg,
+                tabText: themeDefaults.tabText,
+                tabActiveBg: themeDefaults.tabActiveBg,
+                tabActiveText: themeDefaults.tabActiveText,
+              });
+            }}
+            className={`p-3.5 rounded-2xl border-2 text-left flex items-center justify-between transition cursor-pointer ${
+              !draftNavbar.useCustom
+                ? 'border-orange-500 bg-orange-50/70 dark:bg-orange-950/40'
+                : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 hover:border-slate-300'
+            }`}
+          >
+            <div>
+              <div className="font-black text-xs text-slate-900 dark:text-slate-100">
+                Ikuti Tema Aplikasi (Otomatis)
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                Warna navigator bar otomatis selaras dengan pilihan Tema &amp; Mode Layar
+              </div>
+            </div>
+            {!draftNavbar.useCustom && (
+              <span className="w-6 h-6 rounded-full bg-orange-600 text-white flex items-center justify-center shrink-0">
+                <Check className="w-3.5 h-3.5 stroke-[3]" />
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setDraftNavbar((prev) => ({
+                ...prev,
+                useCustom: true,
+              }))
+            }
+            className={`p-3.5 rounded-2xl border-2 text-left flex items-center justify-between transition cursor-pointer ${
+              draftNavbar.useCustom
+                ? 'border-orange-500 bg-orange-50/70 dark:bg-orange-950/40'
+                : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 hover:border-slate-300'
+            }`}
+          >
+            <div>
+              <div className="font-black text-xs text-slate-900 dark:text-slate-100">
+                Sesuaikan Warna Navigator Bar (Kustom)
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                Atur gradasi banner, warna teks, latar baris tab, dan warna menu aktif sendiri
+              </div>
+            </div>
+            {draftNavbar.useCustom && (
+              <span className="w-6 h-6 rounded-full bg-orange-600 text-white flex items-center justify-center shrink-0">
+                <Check className="w-3.5 h-3.5 stroke-[3]" />
+              </span>
+            )}
+          </button>
+        </div>
+
+        {/* Live Preview */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <span className="flex items-center gap-1.5">
+              <Eye className="w-3.5 h-3.5" />
+              <span>Pratinjau Langsung Navigator Bar</span>
+            </span>
+            <span className="normal-case font-medium">
+              Perubahan tampil langsung di pratinjau sebelum disimpan
+            </span>
+          </div>
+          <div
+            ref={navPreviewRef}
+            className="nav-header-shell rounded-2xl border overflow-hidden shadow-sm transition-colors"
+          >
+            <div className="nav-banner-bg px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 font-black tracking-wide">
+                <img
+                  src={draftLogoUrl || DEFAULT_LOGO_URL}
+                  alt="Preview Logo"
+                  className="w-7 h-7 object-contain shrink-0"
+                />
+                <span>MY KASIR POS {previewBrandName.toUpperCase()}</span>
+              </div>
+              <div className="flex items-center gap-2 text-[11px]">
+                <span className="nav-banner-chip px-2 py-1 rounded-md font-bold">
+                  Tugas: DC PUSAT
+                </span>
+                <span className="nav-banner-chip px-2 py-1 rounded-md font-semibold">
+                  {currentUser.nama}
+                </span>
+              </div>
+            </div>
+            <div className="px-4 py-2 flex items-center gap-1.5 overflow-x-auto text-xs">
+              <span className="nav-tab-active px-3 py-1.5 rounded-lg font-bold whitespace-nowrap">
+                Dashboard
+              </span>
+              <span className="nav-tab-idle px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap">
+                Pesanan
+              </span>
+              <span className="nav-tab-idle px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap">
+                Katalog Menu
+              </span>
+              <span className="nav-tab-idle px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap">
+                Laporan &amp; Print
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Preset Pilihan Cepat */}
+        <div className="space-y-2.5">
+          <div className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
+            Pilihan Cepat Kombinasi Warna Navigator Bar
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {NAVBAR_COLOR_PRESETS.map((preset) => {
+              const isSelected =
+                draftNavbar.useCustom &&
+                draftNavbar.bannerFrom === preset.colors.bannerFrom &&
+                draftNavbar.bannerTo === preset.colors.bannerTo &&
+                draftNavbar.tabBarBg === preset.colors.tabBarBg &&
+                draftNavbar.tabActiveBg === preset.colors.tabActiveBg;
+
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => handleApplyNavbarPreset(preset.colors)}
+                  className={`p-3 rounded-2xl border-2 text-left flex items-center justify-between gap-2.5 transition cursor-pointer ${
+                    isSelected
+                      ? 'border-orange-500 bg-orange-50/60 dark:bg-slate-800 shadow-xs'
+                      : 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-600'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <svg viewBox="0 0 40 40" className="w-9 h-9 rounded-xl shrink-0 border border-slate-200 dark:border-slate-600" aria-hidden="true">
+                      <defs>
+                        <linearGradient id={`nav-preset-${preset.id}`} x1="0%" y1="0%" x2="100%" y2="0%">
+                          <stop offset="0%" stopColor={preset.colors.bannerFrom} />
+                          <stop offset="100%" stopColor={preset.colors.bannerTo} />
+                        </linearGradient>
+                      </defs>
+                      <rect width="40" height="22" fill={`url(#nav-preset-${preset.id})`} />
+                      <rect y="22" width="40" height="18" fill={preset.colors.tabBarBg} />
+                      <rect x="4" y="26" width="14" height="8" rx="3" fill={preset.colors.tabActiveBg} />
+                    </svg>
+                    <div className="min-w-0">
+                      <div className="font-black text-xs text-slate-900 dark:text-slate-100 truncate">
+                        {preset.nama}
+                      </div>
+                      <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                        {preset.deskripsi}
+                      </div>
+                    </div>
+                  </div>
+                  {isSelected && (
+                    <span className="w-5 h-5 rounded-full bg-orange-600 text-white flex items-center justify-center shrink-0">
+                      <Check className="w-3 h-3 stroke-[3]" />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Custom Color Pickers */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* Subcard 1: Banner Atas Header */}
+          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-black text-slate-800 dark:text-slate-100">
+                A. Warna Banner Header Atas
+              </div>
+              <button
+                type="button"
+                onClick={() => updateDraftNavbarField('bannerTo', draftNavbar.bannerFrom)}
+                className="text-[10px] font-bold text-orange-600 dark:text-orange-400 hover:underline cursor-pointer"
+                title="Buat warna banner solid tanpa gradasi"
+              >
+                Samakan (Warna Solid)
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {(
+                [
+                  { key: 'bannerFrom', label: 'Warna Kiri / Utama Banner' },
+                  { key: 'bannerTo', label: 'Warna Kanan Gradasi Banner' },
+                  { key: 'bannerText', label: 'Warna Teks & Ikon Banner' },
+                ] as const
+              ).map((item) => (
+                <div
+                  key={item.key}
+                  className="flex items-center justify-between gap-3 bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <input
+                      type="color"
+                      aria-label={item.label}
+                      value={draftNavbar[item.key]}
+                      onChange={(e) => updateDraftNavbarField(item.key, e.target.value)}
+                      className="w-8 h-8 rounded-lg border border-slate-300 dark:border-slate-600 cursor-pointer bg-transparent p-0 shrink-0"
+                    />
+                    <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 truncate">
+                      {item.label}
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    maxLength={7}
+                    value={draftNavbarHex[item.key]}
+                    onChange={(e) => updateDraftNavbarField(item.key, e.target.value)}
+                    placeholder="#FFFFFF"
+                    className="w-24 px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg font-mono font-bold text-[11px] text-slate-800 dark:text-slate-100 uppercase text-center"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Subcard 2: Baris Menu Tab Navigasi */}
+          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-3">
+            <div className="text-xs font-black text-slate-800 dark:text-slate-100">
+              B. Warna Baris Menu Navigasi (Tab)
+            </div>
+
+            <div className="space-y-2.5">
+              {(
+                [
+                  { key: 'tabBarBg', label: 'Latar Belakang Baris Tab' },
+                  { key: 'tabText', label: 'Warna Teks Tab Biasa' },
+                  { key: 'tabActiveBg', label: 'Latar Belakang Tab Aktif' },
+                  { key: 'tabActiveText', label: 'Warna Teks Tab Aktif' },
+                ] as const
+              ).map((item) => (
+                <div
+                  key={item.key}
+                  className="flex items-center justify-between gap-3 bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <input
+                      type="color"
+                      aria-label={item.label}
+                      value={draftNavbar[item.key]}
+                      onChange={(e) => updateDraftNavbarField(item.key, e.target.value)}
+                      className="w-8 h-8 rounded-lg border border-slate-300 dark:border-slate-600 cursor-pointer bg-transparent p-0 shrink-0"
+                    />
+                    <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 truncate">
+                      {item.label}
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    maxLength={7}
+                    value={draftNavbarHex[item.key]}
+                    onChange={(e) => updateDraftNavbarField(item.key, e.target.value)}
+                    placeholder="#FFFFFF"
+                    className="w-24 px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg font-mono font-bold text-[11px] text-slate-800 dark:text-slate-100 uppercase text-center"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <button
+            type="button"
+            disabled={isSavingNavbar}
+            onClick={handleResetNavbarToTheme}
+            className="w-full sm:w-auto px-4 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer transition"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Reset Ikuti Tema Aplikasi</span>
+          </button>
+
+          <button
+            type="submit"
+            disabled={isSavingNavbar}
+            className="w-full sm:w-auto px-6 py-3 brand-gradient hover:opacity-95 disabled:opacity-60 text-white font-extrabold rounded-2xl shadow-lg flex items-center justify-center gap-2 cursor-pointer transition active:scale-95 text-xs"
+          >
+            {isSavingNavbar ? (
+              <>
+                <RefreshCw className="w-4 h-4 animate-spin" />
+                <span>Menyimpan...</span>
+              </>
+            ) : (
+              <>
+                <Save className="w-4 h-4" />
+                <span>Simpan Warna Navigator Bar</span>
+              </>
+            )}
+          </button>
+        </div>
+      </form>
 
       {/* SECTION 3: PENGATURAN TARIF JARAK PENGIRIMAN (DELIVERY ORDER) */}
       <form
