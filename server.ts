@@ -5,12 +5,20 @@ import express from 'express';
 import type { Request, Response } from 'express';
 import {
   clearManifestCache,
+  injectBootSplashColorIntoHtml,
+  resolveBootSplashHtmlMetadata,
   serveDynamicManifest,
   serveDynamicManifestIcon,
 } from './api/_lib/manifestHelper.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+function extractBranchId(req: Request): string | null {
+  const raw = req.query?.branch ?? req.query?.cabang;
+  const val = Array.isArray(raw) ? raw[0] : raw;
+  return typeof val === 'string' && val.trim() ? val.trim() : null;
+}
 
 async function startServer() {
   const app = express();
@@ -24,15 +32,11 @@ async function startServer() {
 
   // Dynamic Web App Manifest & PNG icon routes backed live by Firebase settings/manifest & settings/splash
   app.get('/api/manifest', async (req: Request, res: Response) => {
-    const rawBranch = Array.isArray(req.query?.branch) ? req.query.branch[0] : req.query?.branch;
-    const branchId = typeof rawBranch === 'string' ? rawBranch : null;
-    await serveDynamicManifest(res, true, branchId);
+    await serveDynamicManifest(res, true, extractBranchId(req));
   });
 
   app.get('/manifest.json', async (req: Request, res: Response) => {
-    const rawBranch = Array.isArray(req.query?.branch) ? req.query.branch[0] : req.query?.branch;
-    const branchId = typeof rawBranch === 'string' ? rawBranch : null;
-    await serveDynamicManifest(res, true, branchId);
+    await serveDynamicManifest(res, true, extractBranchId(req));
   });
 
   app.get('/splash-empty.png', (_req: Request, res: Response) => {
@@ -84,8 +88,20 @@ async function startServer() {
         index: false,
       })
     );
-    app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    app.get('*', async (req: Request, res: Response) => {
+      try {
+        const htmlPath = path.join(distDir, 'index.html');
+        const rawHtml = fs.readFileSync(htmlPath, 'utf8');
+        const { splashBgColor, themeColor } = await resolveBootSplashHtmlMetadata(
+          extractBranchId(req)
+        );
+        const injectedHtml = injectBootSplashColorIntoHtml(rawHtml, splashBgColor, themeColor);
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        res.status(200).send(injectedHtml);
+      } catch {
+        res.sendFile(path.join(distDir, 'index.html'));
+      }
     });
   } else {
     const { createServer } = await import('vite');
@@ -93,6 +109,44 @@ async function startServer() {
       server: { middlewareMode: true },
       appType: 'spa',
     });
+
+    app.use(async (req: Request, res: Response, next) => {
+      const accept = req.headers.accept || '';
+      const isHtmlNav =
+        req.method === 'GET' &&
+        accept.includes('text/html') &&
+        !req.path.startsWith('/api/') &&
+        !req.path.startsWith('/@') &&
+        !req.path.startsWith('/src/') &&
+        !req.path.startsWith('/node_modules/') &&
+        (!path.extname(req.path) || req.path === '/index.html');
+
+      if (!isHtmlNav) {
+        next();
+        return;
+      }
+
+      try {
+        const templatePath = path.join(__dirname, 'index.html');
+        const rawHtml = fs.readFileSync(templatePath, 'utf8');
+        const transformedHtml = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        const { splashBgColor, themeColor } = await resolveBootSplashHtmlMetadata(
+          extractBranchId(req)
+        );
+        const injectedHtml = injectBootSplashColorIntoHtml(
+          transformedHtml,
+          splashBgColor,
+          themeColor
+        );
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        res.status(200).send(injectedHtml);
+      } catch (err) {
+        vite.ssrFixStacktrace(err as Error);
+        next(err);
+      }
+    });
+
     app.use(vite.middlewares);
   }
 

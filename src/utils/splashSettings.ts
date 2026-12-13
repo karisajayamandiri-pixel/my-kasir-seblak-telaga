@@ -1,8 +1,9 @@
 import { SplashSettings } from '../types';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-export const BOOT_SPLASH_BG_DEFAULT = '#EA580B';
+export const BOOT_SPLASH_BG_DEFAULT = '#FFFFFF';
 export const BOOT_SPLASH_MAX_MS = 2500;
+const SPLASH_BG_CACHE_KEY = 'seblak_splash_bg_cache';
 
 export function createEmptySplashSettings(branchId = 'global'): SplashSettings {
   return {
@@ -20,6 +21,64 @@ export function createEmptySplashSettings(branchId = 'global'): SplashSettings {
 export function isValidSplashHexColor(value?: string): boolean {
   if (!value) return false;
   return /^#[0-9a-fA-F]{6}$/.test(value.trim());
+}
+
+export function getCachedBootSplashBg(branchId?: string | null): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(SPLASH_BG_CACHE_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, string>;
+    const cleanBranch = (branchId || '').trim() || 'global';
+    if (isValidSplashHexColor(map[cleanBranch])) {
+      return map[cleanBranch].trim().toUpperCase();
+    }
+    if (cleanBranch !== 'global' && isValidSplashHexColor(map.global)) {
+      return map.global.trim().toUpperCase();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function setCachedBootSplashBg(
+  branchId?: string | null,
+  hexColor?: string | null
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const cleanBranch = (branchId || '').trim() || 'global';
+    const raw = window.localStorage.getItem(SPLASH_BG_CACHE_KEY);
+    const map: Record<string, string> = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    if (isValidSplashHexColor(hexColor || '')) {
+      map[cleanBranch] = hexColor!.trim().toUpperCase();
+    } else {
+      delete map[cleanBranch];
+    }
+    window.localStorage.setItem(SPLASH_BG_CACHE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getInitialBootSplashBg(
+  branchId?: string | null,
+  manifestThemeColor?: string | null
+): string {
+  if (typeof window !== 'undefined') {
+    const serverInjected = (window as Window & { __SERVER_BOOT_SPLASH_BG__?: string })
+      .__SERVER_BOOT_SPLASH_BG__;
+    if (isValidSplashHexColor(serverInjected)) {
+      return serverInjected!.trim().toUpperCase();
+    }
+  }
+  const cached = getCachedBootSplashBg(branchId);
+  if (cached) return cached;
+  if (isValidSplashHexColor(manifestThemeColor || '')) {
+    return manifestThemeColor!.trim().toUpperCase();
+  }
+  return BOOT_SPLASH_BG_DEFAULT;
 }
 
 export function parseSplashSettingsDoc(

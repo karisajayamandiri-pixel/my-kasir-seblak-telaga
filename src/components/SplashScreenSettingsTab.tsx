@@ -23,6 +23,7 @@ import {
   createEmptySplashSettings,
   getContrastingSplashTextColor,
   isValidSplashHexColor,
+  setCachedBootSplashBg,
 } from '../utils/splashSettings';
 import { SplashScreenOverlay } from './SplashScreenOverlay';
 import {
@@ -180,6 +181,7 @@ export const SplashScreenSettingsTab: React.FC<SplashScreenSettingsTabProps> = (
         },
         selectedBranchId
       );
+      setCachedBootSplashBg(selectedBranchId, saved.warnaBackgroundLoading || cleanBg);
 
       onStatusMessage({
         type: 'success',
@@ -219,6 +221,7 @@ export const SplashScreenSettingsTab: React.FC<SplashScreenSettingsTabProps> = (
     onStatusMessage(null);
     try {
       await firestoreDeleteBranchSplashSettings(selectedBranchId);
+      setCachedBootSplashBg(selectedBranchId, null);
       setDraft(createEmptySplashSettings(selectedBranchId));
       setDurasiInput('');
       onStatusMessage({
@@ -247,9 +250,13 @@ export const SplashScreenSettingsTab: React.FC<SplashScreenSettingsTabProps> = (
     window.setTimeout(() => setCopiedBranchLink(false), 2000);
   };
 
+  const inheritedColorValue =
+    !isGlobalTarget && isValidSplashHexColor(globalSplashDoc?.warnaBackgroundLoading)
+      ? globalSplashDoc!.warnaBackgroundLoading.trim().toUpperCase()
+      : '#FFFFFF';
   const activeColorValue = isValidSplashHexColor(draft.warnaBackgroundLoading)
     ? draft.warnaBackgroundLoading.trim().toUpperCase()
-    : '#EA580B';
+    : inheritedColorValue;
   const isLightPreview = getContrastingSplashTextColor(activeColorValue) === '#0F172A';
 
   return (
@@ -519,7 +526,7 @@ export const SplashScreenSettingsTab: React.FC<SplashScreenSettingsTabProps> = (
                       warnaBackgroundLoading: normalized,
                     }));
                   }}
-                  placeholder="#EA580B"
+                  placeholder="#FFFFFF"
                   className="flex-1 min-w-0 px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-xl font-mono text-xs font-black text-slate-900 dark:text-slate-100 uppercase focus:outline-none focus:ring-2 focus:ring-red-500"
                 />
               </div>
@@ -702,6 +709,8 @@ export const SplashScreenSettingsTab: React.FC<SplashScreenSettingsTabProps> = (
         <SplashScreenOverlay
           isLoadingFirestore={false}
           splashData={draft}
+          branchId={selectedBranchId}
+          fallbackBgColor={activeColorValue}
           isPreview
           onFinish={() => setShowFullscreenPreview(false)}
         />

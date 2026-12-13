@@ -160,20 +160,23 @@ export function isDefaultMerahManifestIcon(iconUrl?: string): boolean {
  */
 export function syncManifestSettingsToDocument(
   settings: ManifestSettings,
-  splashBranchId?: string | null
+  splashBranchId?: string | null,
+  skipThemeMetaUpdate = false
 ): void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
 
   const normalized = normalizeManifestSettings(settings);
 
   // 1. Meta theme-color & iOS install metadata
-  let themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (!themeMeta) {
-    themeMeta = document.createElement('meta');
-    themeMeta.name = 'theme-color';
-    document.head.appendChild(themeMeta);
+  if (!skipThemeMetaUpdate) {
+    let themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (!themeMeta) {
+      themeMeta = document.createElement('meta');
+      themeMeta.name = 'theme-color';
+      document.head.appendChild(themeMeta);
+    }
+    themeMeta.content = normalized.themeColor || DEFAULT_MANIFEST_THEME_COLOR;
   }
-  themeMeta.content = normalized.themeColor || DEFAULT_MANIFEST_THEME_COLOR;
 
   const appleTitle = document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-title"]');
   if (appleTitle) appleTitle.content = normalized.appName;

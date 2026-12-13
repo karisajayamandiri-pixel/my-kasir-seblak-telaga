@@ -5,6 +5,7 @@ import {
   BOOT_SPLASH_BG_DEFAULT,
   BOOT_SPLASH_MAX_MS,
   getContrastingSplashTextColor,
+  getInitialBootSplashBg,
   isValidSplashHexColor,
   resolveSplashDurationMs,
 } from '../utils/splashSettings';
@@ -12,6 +13,8 @@ import {
 interface SplashScreenOverlayProps {
   isLoadingFirestore: boolean;
   splashData: SplashSettings | null;
+  branchId?: string | null;
+  fallbackBgColor?: string | null;
   isPreview?: boolean;
   onFinish: () => void;
 }
@@ -19,6 +22,8 @@ interface SplashScreenOverlayProps {
 export const SplashScreenOverlay: React.FC<SplashScreenOverlayProps> = ({
   isLoadingFirestore,
   splashData,
+  branchId = null,
+  fallbackBgColor = null,
   isPreview = false,
   onFinish,
 }) => {
@@ -43,7 +48,7 @@ export const SplashScreenOverlay: React.FC<SplashScreenOverlayProps> = ({
     };
   }, [isPreview, finishOnce]);
 
-  // Once Firestore splash loads, respect configured duration capped at max 2.5s
+  // Once Firestore splash loads, respect configured duration capped at max 2.5s (or exit if no splash doc exists)
   useEffect(() => {
     if (isPreview) {
       if (isLoadingFirestore || !splashData) return;
@@ -55,7 +60,13 @@ export const SplashScreenOverlay: React.FC<SplashScreenOverlayProps> = ({
       return () => window.clearTimeout(timer);
     }
 
-    if (!splashData) return;
+    if (!splashData) {
+      if (!isLoadingFirestore) {
+        finishOnce();
+      }
+      return;
+    }
+
     const configuredMs = resolveSplashDurationMs(splashData.durasi);
     const targetMs = configuredMs > 0 ? Math.min(configuredMs, BOOT_SPLASH_MAX_MS) : 0;
     const elapsed = Date.now() - mountTimeRef.current;
@@ -70,9 +81,23 @@ export const SplashScreenOverlay: React.FC<SplashScreenOverlayProps> = ({
 
   const rawBg = (splashData?.warnaBackgroundLoading || '').trim();
   const hasValidBg = isValidSplashHexColor(rawBg);
-  const bgHex = hasValidBg ? rawBg : isPreview ? '#FFFFFF' : BOOT_SPLASH_BG_DEFAULT;
+  const resolvedFallback = isValidSplashHexColor(fallbackBgColor || '')
+    ? fallbackBgColor!.trim().toUpperCase()
+    : isPreview
+    ? '#FFFFFF'
+    : getInitialBootSplashBg(branchId, BOOT_SPLASH_BG_DEFAULT);
+  const bgHex = hasValidBg ? rawBg.toUpperCase() : resolvedFallback;
   const isLightBg = getContrastingSplashTextColor(bgHex) === '#0F172A';
   const showFirestoreSplash = Boolean(splashData);
+
+  useEffect(() => {
+    if (isPreview || typeof document === 'undefined') return;
+    document.documentElement.style.setProperty('--boot-splash-bg', bgHex);
+    const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.content = bgHex;
+    }
+  }, [bgHex, isPreview]);
 
   return (
     <div
@@ -80,7 +105,7 @@ export const SplashScreenOverlay: React.FC<SplashScreenOverlayProps> = ({
       role="status"
       aria-live="polite"
     >
-      {/* Solid opaque background (#EA580B initially, then Firestore warnaBackgroundLoading) */}
+      {/* Solid opaque background matching Firebase splash warnaBackgroundLoading */}
       <svg
         viewBox="0 0 100 100"
         preserveAspectRatio="none"

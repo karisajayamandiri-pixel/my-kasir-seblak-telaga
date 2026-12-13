@@ -50,7 +50,12 @@ import {
   normalizeManifestSettings,
   syncManifestSettingsToDocument,
 } from './utils/manifestSettings';
-import { fetchEffectiveSplashViaRest, getSplashBranchIdFromUrl } from './utils/splashSettings';
+import {
+  fetchEffectiveSplashViaRest,
+  getInitialBootSplashBg,
+  getSplashBranchIdFromUrl,
+  setCachedBootSplashBg,
+} from './utils/splashSettings';
 import {
   STORAGE_KEYS,
   loadFromStorage,
@@ -348,8 +353,13 @@ export default function App() {
 
   // Sinkronkan tag <link rel="manifest"> & meta install ke Setting Manifest & branch aktif tanpa mengubah header dalam app
   useEffect(() => {
-    syncManifestSettingsToDocument(manifestSettings, urlSplashBranchId);
-  }, [manifestSettings, urlSplashBranchId]);
+    const isShowingBootSplash = Boolean(showBootSplash && !currentUser);
+    if (!isShowingBootSplash && typeof document !== 'undefined') {
+      document.documentElement.classList.remove('boot-splashing');
+      document.documentElement.style.removeProperty('--boot-splash-bg');
+    }
+    syncManifestSettingsToDocument(manifestSettings, urlSplashBranchId, isShowingBootSplash);
+  }, [manifestSettings, urlSplashBranchId, showBootSplash, currentUser]);
 
   // Baca Splash Screen langsung dari Firebase Firestore (REST cepat saat boot + realtime onSnapshot)
   useEffect(() => {
@@ -364,6 +374,7 @@ export default function App() {
     // Fetch cepat via Firestore REST (~150ms) agar logo & teks tampil instan tanpa menunggu antrian long-polling SDK
     void fetchEffectiveSplashViaRest(urlSplashBranchId, 1500).then((restSplash) => {
       if (cancelled || !restSplash) return;
+      setCachedBootSplashBg(urlSplashBranchId, restSplash.warnaBackgroundLoading);
       setSplashData((prev) => prev || restSplash);
       setIsSplashLoading(false);
     });
@@ -374,6 +385,7 @@ export default function App() {
     }) => {
       if (cancelled) return;
       if (effectiveSplash || !loading) {
+        setCachedBootSplashBg(urlSplashBranchId, effectiveSplash?.warnaBackgroundLoading ?? null);
         setSplashData(effectiveSplash);
       }
       if (!loading) {
@@ -2273,6 +2285,8 @@ export default function App() {
         <SplashScreenOverlay
           isLoadingFirestore={isSplashLoading}
           splashData={splashData}
+          branchId={urlSplashBranchId}
+          fallbackBgColor={getInitialBootSplashBg(urlSplashBranchId)}
           onFinish={() => setShowBootSplash(false)}
         />
       );

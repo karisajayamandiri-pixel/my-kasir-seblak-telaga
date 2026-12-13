@@ -479,6 +479,51 @@ export async function serveDynamicManifest(
   res.status(200).send(JSON.stringify(manifest, null, 2));
 }
 
+export async function resolveBootSplashHtmlMetadata(
+  branchId?: string | null
+): Promise<{ splashBgColor: string; themeColor: string }> {
+  try {
+    const [splashBg, manifest] = await Promise.all([
+      getLiveSplashBackgroundColor(branchId, true),
+      getLiveManifestSettings(false),
+    ]);
+    const safeManifestTheme = isValidHexColor(manifest.themeColor)
+      ? manifest.themeColor.toUpperCase()
+      : '#FFFFFF';
+    const resolvedBg =
+      splashBg && isValidHexColor(splashBg) ? splashBg.toUpperCase() : safeManifestTheme;
+    return {
+      splashBgColor: resolvedBg,
+      themeColor: resolvedBg,
+    };
+  } catch {
+    return {
+      splashBgColor: '#FFFFFF',
+      themeColor: '#FFFFFF',
+    };
+  }
+}
+
+export function injectBootSplashColorIntoHtml(
+  html: string,
+  splashBgColor: string,
+  themeColor: string
+): string {
+  const safeBg = isValidHexColor(splashBgColor) ? splashBgColor.trim().toUpperCase() : '#FFFFFF';
+  const safeTheme = isValidHexColor(themeColor) ? themeColor.trim().toUpperCase() : safeBg;
+
+  let output = html.replace(
+    /<meta\s+name=["']theme-color["']\s+content=["'][^"']*["']\s*\/?>/i,
+    `<meta name="theme-color" content="${safeTheme}" />`
+  );
+  output = output.replace(/\/\*__BOOT_SPLASH_BG__\*\/#[0-9a-fA-F]{6}/g, safeBg);
+  output = output.replace(
+    /window\.__SERVER_BOOT_SPLASH_BG__\s*=\s*["'][^"']*["']/g,
+    `window.__SERVER_BOOT_SPLASH_BG__="${safeBg}"`
+  );
+  return output;
+}
+
 export async function serveDynamicManifestIcon(req: MinimalRequest, res: MinimalResponse): Promise<void> {
   const sizeParam = Array.isArray(req.query?.size) ? req.query?.size[0] : req.query?.size;
   const roleParamRaw = Array.isArray(req.query?.role) ? req.query?.role[0] : req.query?.role;
