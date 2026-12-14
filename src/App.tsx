@@ -312,9 +312,23 @@ export default function App() {
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
+  const [lastSyncAt, setLastSyncAt] = useState<Date | null>(null);
+  const lastSyncThrottleRef = useRef<number>(0);
+
+  const markFirestoreSynced = () => {
+    const now = Date.now();
+    if (now - lastSyncThrottleRef.current >= 1000) {
+      lastSyncThrottleRef.current = now;
+      setLastSyncAt(new Date(now));
+    }
+  };
 
   useEffect(() => {
-    const handleOnline = () => setIsOnline(true);
+    const handleOnline = () => {
+      setIsOnline(true);
+      setLastSyncAt(new Date());
+      lastSyncThrottleRef.current = Date.now();
+    };
     const handleOffline = () => setIsOnline(false);
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
@@ -409,27 +423,33 @@ export default function App() {
       onCabang: (list) => {
         setDataCabangList(list);
         saveToStorage(STORAGE_KEYS.CABANG, list);
+        markFirestoreSynced();
       },
       onKatalog: (list) => {
         setKatalogList(list);
         saveToStorage(STORAGE_KEYS.KATALOG, list);
+        markFirestoreSynced();
       },
       onKaryawan: (list) => {
         const formatted = list.map((k) => normalizeOwnerRecord(k));
         setKaryawanList(formatted);
         saveToStorage(STORAGE_KEYS.KARYAWAN, formatted);
+        markFirestoreSynced();
       },
       onBahanBaku: (list) => {
         setBahanBakuList(list);
         saveToStorage(STORAGE_KEYS.BAHAN_BAKU, list);
+        markFirestoreSynced();
       },
       onStokCabang: (map) => {
         setStokCabang(map);
         saveToStorage(STORAGE_KEYS.STOK_CABANG, map);
+        markFirestoreSynced();
       },
       onStatusToko: (state) => {
         setTokoState(state);
         saveToStorage(STORAGE_KEYS.TOKO_STATE, state);
+        markFirestoreSynced();
       },
       onTransaksi: (list) => {
         setTransaksiList((prev) => {
@@ -452,60 +472,74 @@ export default function App() {
           saveToStorage(STORAGE_KEYS.TRANSAKSI, merged);
           return merged;
         });
+        markFirestoreSynced();
       },
       onPengeluaran: (list) => {
         setPengeluaranList(list);
         saveToStorage(STORAGE_KEYS.PENGELUARAN, list);
+        markFirestoreSynced();
       },
       onAbsensi: (list) => {
         setAbsensiList(list);
         saveToStorage(STORAGE_KEYS.ABSENSI, list);
+        markFirestoreSynced();
       },
       onPengaturanOff: (list) => {
         setPengaturanOffList(list);
         saveToStorage(STORAGE_KEYS.PENGATURAN_OFF, list);
+        markFirestoreSynced();
       },
       onPengaturanGaji: (map) => {
         setGajiSettings(map);
         saveToStorage(STORAGE_KEYS.PENGATURAN_GAJI, map);
+        markFirestoreSynced();
       },
       onMenuCabang: (list) => {
         setMenuCabangList(list);
         saveToStorage(STORAGE_KEYS.MENU_CABANG, list);
+        markFirestoreSynced();
       },
       onAppSettings: (settings) => {
         const normalized = normalizeAppSettings(settings);
         setAppSettings(normalized);
         saveToStorage(STORAGE_KEYS.APP_SETTINGS, normalized);
+        markFirestoreSynced();
       },
       onManifestSettings: (settings) => {
         const normalized = normalizeManifestSettings(settings);
         setManifestSettings(normalized);
         saveToStorage(STORAGE_KEYS.MANIFEST_SETTINGS, normalized);
+        markFirestoreSynced();
       },
       onSuratJalan: (list) => {
         setSuratJalanList(list);
         saveToStorage(STORAGE_KEYS.SURAT_JALAN, list);
+        markFirestoreSynced();
       },
       onPermintaan: (list) => {
         setPermintaanList(list);
         saveToStorage(STORAGE_KEYS.PERMINTAAN_BARANG, list);
+        markFirestoreSynced();
       },
       onLaporanHarian: (list) => {
         setLaporanHarianList(list);
         saveToStorage(STORAGE_KEYS.LAPORAN_HARIAN, list);
+        markFirestoreSynced();
       },
       onAuditLog: (list) => {
         setAuditLogList(list);
         saveToStorage(STORAGE_KEYS.AUDIT_LOG, list);
+        markFirestoreSynced();
       },
       onSetoranToko: (list) => {
         setSetoranTokoList(list);
         saveToStorage(STORAGE_KEYS.SETORAN_TOKO, list);
+        markFirestoreSynced();
       },
       onReturBahan: (list) => {
         setReturBahanList(list);
         saveToStorage(STORAGE_KEYS.RETUR_BAHAN, list);
+        markFirestoreSynced();
       },
     });
 
@@ -2323,14 +2357,13 @@ export default function App() {
     return tBranch === userBranchName || t.cabang === currentUser.cabang;
   }).length;
 
-  const activeCabangSummary =
-    dataCabangList.length > 0
-      ? dataCabangList
-          .filter((c) => c.status === 'Aktif')
-          .map((c) => c.nama)
-          .slice(0, 5)
-          .join(', ')
-      : 'Semua Cabang Operasional';
+  const isOwnerAccount = isOwnerRole(currentUser.jabatan);
+  const rawFooterBrand = (appSettings.namaUsaha || 'Telaga Warna').trim();
+  const footerBrandName =
+    rawFooterBrand.toLowerCase() === 'telaga warna' ? 'Telaga Warna' : rawFooterBrand;
+  const lastSyncTimeLabel = lastSyncAt
+    ? `${String(lastSyncAt.getHours()).padStart(2, '0')}:${String(lastSyncAt.getMinutes()).padStart(2, '0')}:${String(lastSyncAt.getSeconds()).padStart(2, '0')}`
+    : 'Menunggu...';
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col font-sans text-slate-800 dark:text-slate-100 transition-colors">
@@ -2662,20 +2695,37 @@ export default function App() {
         )}
       </main>
 
-      {/* Footer & Reset Data Helper */}
+      {/* Footer & Owner-only Reset Data Demo */}
       <footer className="mt-auto border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-4 text-center text-xs text-slate-500 dark:text-slate-400 no-print">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
           <span>
-            <strong className="text-slate-700 dark:text-slate-200">My Kasir POS {appSettings.namaUsaha}</strong> • Multi-Cabang {activeCabangSummary}
+            © 2026 <strong className="text-slate-700 dark:text-slate-200">{footerBrandName}</strong> • My Kasir POS v1.0
           </span>
-          <button
-            onClick={handleResetData}
-            className="text-[11px] text-slate-400 hover:text-red-600 dark:hover:text-red-400 flex items-center gap-1 cursor-pointer transition"
-            title="Kembalikan semua data ke setelan awal demo"
-          >
-            <RotateCcw className="w-3 h-3" />
-            <span>Reset Data Demo</span>
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-3 text-[11px]">
+            <span>
+              <span
+                className={
+                  isOnline
+                    ? 'font-semibold text-emerald-600 dark:text-emerald-400'
+                    : 'font-semibold text-red-600 dark:text-red-400'
+                }
+              >
+                {isOnline ? 'Online' : 'Offline'}
+              </span>{' '}
+              • Terakhir sinkron {lastSyncTimeLabel}
+            </span>
+            {isOwnerAccount && (
+              <button
+                type="button"
+                onClick={handleResetData}
+                className="text-[11px] text-slate-400 hover:text-red-600 dark:hover:text-red-400 flex items-center gap-1 cursor-pointer transition"
+                title="Kembalikan semua data ke setelan awal demo"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Reset Data Demo</span>
+              </button>
+            )}
+          </div>
         </div>
       </footer>
 

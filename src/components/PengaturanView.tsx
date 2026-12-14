@@ -2409,7 +2409,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
           <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
           <span>Kebijakan Persistensi Data (Anti Timpa &amp; Anti Auto-Reset)</span>
         </h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+        <div className={`grid grid-cols-1 ${isOwner ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-4 text-xs`}>
           <div className="bg-slate-50 dark:bg-slate-800 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-700 space-y-1.5">
             <span className="font-bold text-slate-800 dark:text-slate-100 block text-xs">1. Tidak Ada Auto-Seed</span>
             <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -2425,18 +2425,21 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
               browser.
             </p>
           </div>
-          <div className="bg-slate-50 dark:bg-slate-800 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-700 space-y-1.5">
-            <span className="font-bold text-slate-800 dark:text-slate-100 block text-xs">3. Reset Demo Manual Saja</span>
-            <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-              Data demo hanya bisa dimuat jika Anda menekan tombol merah{' '}
-              <span className="font-bold text-red-600 dark:text-red-400">&quot;Reset Data Demo&quot;</span> secara
-              sengaja di halaman ini.
-            </p>
-          </div>
+          {isOwner && (
+            <div className="bg-slate-50 dark:bg-slate-800 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-700 space-y-1.5">
+              <span className="font-bold text-slate-800 dark:text-slate-100 block text-xs">3. Reset Demo Manual Saja</span>
+              <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                Data demo hanya bisa dimuat jika Anda menekan tombol merah{' '}
+                <span className="font-bold text-red-600 dark:text-red-400">&quot;Reset Data Demo&quot;</span> secara
+                sengaja di halaman ini.
+              </p>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Danger Zone: Manual Demo Reset */}
+      {/* Danger Zone: Manual Demo Reset (Khusus Akun Owner) */}
+      {isOwner && (
       <div className="bg-red-50/60 dark:bg-red-950/30 border-2 border-red-200 dark:border-red-900/80 rounded-3xl p-6 sm:p-8 space-y-5">
         <div className="flex items-start gap-4">
           <div className="p-3 bg-red-100 dark:bg-red-900/60 text-red-700 dark:text-red-300 rounded-2xl shrink-0">
@@ -2560,6 +2563,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
           </div>
         </div>
       </div>
+      )}
         </>
       )}
 
