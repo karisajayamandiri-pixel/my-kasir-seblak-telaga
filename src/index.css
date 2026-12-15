@@ -27,6 +27,13 @@
   --nav-tab-active-bg: #ea580c;
   --nav-tab-active-text: #ffffff;
   --nav-tab-active-ring: rgba(234, 88, 12, 0.35);
+  --brand-btn-text: #ffffff;
+  --border-state-default: #e2e8f0;
+  --border-state-subtle: #f1f5f9;
+  --border-state-input: #cbd5e1;
+  --border-state-active: #ea580c;
+  --border-state-soft: #fed7aa;
+  --border-state-ring: rgba(234, 88, 12, 0.28);
 }
 
 .brand-gradient {
@@ -43,8 +50,75 @@
 
 .brand-tab-active {
   background-color: var(--brand-primary);
-  color: #ffffff;
+  color: var(--brand-btn-text);
   box-shadow: 0 2px 8px -2px var(--brand-ring);
+}
+
+html[data-light-primary="true"] .brand-gradient,
+html[data-light-primary="true"] .brand-gradient-br,
+html[data-light-primary="true"] .brand-tab-active,
+html[data-light-primary="true"] .bg-orange-600.text-white,
+html[data-light-primary="true"] .bg-orange-500.text-white {
+  color: var(--brand-btn-text) !important;
+}
+
+/* Custom Border State overrides (only when Border State Kustom is active) */
+html[data-custom-border="true"] [class*="border-slate-100"] {
+  border-color: var(--border-state-subtle) !important;
+}
+html[data-custom-border="true"] [class*="border-slate-200"] {
+  border-color: var(--border-state-default) !important;
+}
+html[data-custom-border="true"] [class*="border-slate-300"] {
+  border-color: var(--border-state-input) !important;
+}
+html.dark[data-custom-border="true"] [class*="dark:border-slate-800"],
+html.dark[data-custom-border="true"] [class*="dark:border-slate-700"] {
+  border-color: var(--border-state-default) !important;
+}
+html.dark[data-custom-border="true"] [class*="dark:border-slate-600"] {
+  border-color: var(--border-state-input) !important;
+}
+html[data-custom-border="true"] input[class*="border-slate-"],
+html[data-custom-border="true"] select[class*="border-slate-"],
+html[data-custom-border="true"] textarea[class*="border-slate-"] {
+  border-color: var(--border-state-input) !important;
+}
+html[data-custom-border="true"] [class*="border-orange-200"],
+html[data-custom-border="true"] [class*="border-orange-300"],
+html[data-custom-border="true"] [class*="dark:border-orange-800"],
+html[data-custom-border="true"] [class*="dark:border-orange-700"] {
+  border-color: var(--border-state-soft) !important;
+}
+html[data-custom-border="true"] [class*="border-orange-400"],
+html[data-custom-border="true"] [class*="border-orange-500"],
+html[data-custom-border="true"] [class*="border-orange-600"] {
+  border-color: var(--border-state-active) !important;
+}
+html[data-custom-border="true"] input:focus,
+html[data-custom-border="true"] select:focus,
+html[data-custom-border="true"] textarea:focus {
+  border-color: var(--border-state-active) !important;
+  box-shadow: 0 0 0 2px var(--border-state-ring) !important;
+}
+
+/* Live Preview Border State classes inside PengaturanView */
+.border-preview-card {
+  border-color: var(--border-state-default);
+}
+.border-preview-divider {
+  border-color: var(--border-state-subtle);
+}
+.border-preview-input {
+  border-color: var(--border-state-input);
+}
+.border-preview-input:focus {
+  border-color: var(--border-state-active);
+  box-shadow: 0 0 0 2px var(--border-state-ring);
+}
+.border-preview-active {
+  border-color: var(--border-state-active);
+  box-shadow: 0 0 0 2px var(--border-state-ring);
 }
 
 .nav-header-shell {

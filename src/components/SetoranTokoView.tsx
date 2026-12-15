@@ -512,7 +512,7 @@ export const SetoranTokoView: React.FC<SetoranTokoViewProps> = ({
                             ? 'bg-red-600 text-white shadow-xs'
                             : opt.id === 'SUDAH SETOR'
                             ? 'bg-emerald-600 text-white shadow-xs'
-                            : 'bg-slate-800 dark:bg-orange-600 text-white shadow-xs'
+                            : 'brand-tab-active'
                           : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                       }`}
                     >

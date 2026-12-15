@@ -27,6 +27,7 @@ import {
   Clock,
   SlidersHorizontal,
   Eye,
+  Square,
 } from 'lucide-react';
 import { ContohGrafikMode } from './GrafikOmsetHarianCard';
 import { usePWAInstall } from '../hooks/usePWAInstall';
@@ -39,6 +40,7 @@ import {
   PengeluaranToko,
   Absensi,
   AppSettings,
+  BorderStateColors,
   ManifestSettings,
   NavbarCustomColors,
   ThemeColorId,
@@ -54,10 +56,15 @@ import {
   DEFAULT_BUSINESS_NAME,
   THEME_COLOR_PRESETS,
   NAVBAR_COLOR_PRESETS,
+  BORDER_COLOR_PRESETS,
   getThemePreset,
+  resolveEffectiveTheme,
   getDefaultNavbarColorsForTheme,
   resolveEffectiveNavbarColors,
+  getDefaultBorderColorsForTheme,
+  resolveEffectiveBorderColors,
   isLightHexColor,
+  mixHex,
 } from '../utils/theme';
 import {
   DEFAULT_MANIFEST_APP_NAME,
@@ -216,8 +223,28 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
     };
   });
   const [isSavingNavbar, setIsSavingNavbar] = useState(false);
+  const [draftCustomThemeHex, setDraftCustomThemeHex] = useState<string>(() =>
+    resolveEffectiveTheme(appSettings.temaWarna, appSettings.customThemeColor).primary.toUpperCase()
+  );
+  const [isSavingCustomTheme, setIsSavingCustomTheme] = useState(false);
+  const [draftBorder, setDraftBorder] = useState<BorderStateColors>(() => ({
+    ...resolveEffectiveBorderColors(appSettings),
+    useCustom: Boolean(appSettings.borderSettings?.useCustom),
+  }));
+  const [draftBorderHex, setDraftBorderHex] = useState<
+    Record<keyof Omit<BorderStateColors, 'useCustom'>, string>
+  >(() => {
+    const initial = resolveEffectiveBorderColors(appSettings);
+    return {
+      defaultBorder: initial.defaultBorder,
+      inputBorder: initial.inputBorder,
+      activeBorder: initial.activeBorder,
+    };
+  });
+  const [isSavingBorder, setIsSavingBorder] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const navPreviewRef = useRef<HTMLDivElement | null>(null);
+  const borderPreviewRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -262,6 +289,20 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
       tabActiveBg: syncedNav.tabActiveBg,
       tabActiveText: syncedNav.tabActiveText,
     });
+    setDraftCustomThemeHex(
+      resolveEffectiveTheme(appSettings.temaWarna, appSettings.customThemeColor).primary.toUpperCase()
+    );
+    const resolvedBorder = resolveEffectiveBorderColors(appSettings);
+    const syncedBorder: BorderStateColors = {
+      ...resolvedBorder,
+      useCustom: Boolean(appSettings.borderSettings?.useCustom),
+    };
+    setDraftBorder(syncedBorder);
+    setDraftBorderHex({
+      defaultBorder: syncedBorder.defaultBorder,
+      inputBorder: syncedBorder.inputBorder,
+      activeBorder: syncedBorder.activeBorder,
+    });
   }, [
     appSettings.namaUsaha,
     appSettings.tagline,
@@ -269,8 +310,10 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
     appSettings.tarifDelivery1Km,
     appSettings.tarifDeliveryPer500m,
     appSettings.temaWarna,
+    appSettings.customThemeColor,
     appSettings.modeTampilan,
     appSettings.navbarSettings,
+    appSettings.borderSettings,
   ]);
 
   useEffect(() => {
@@ -278,7 +321,11 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
     if (!el) return;
     const effective = draftNavbar.useCustom
       ? draftNavbar
-      : getDefaultNavbarColorsForTheme(appSettings.temaWarna, appSettings.modeTampilan);
+      : getDefaultNavbarColorsForTheme(
+          appSettings.temaWarna,
+          appSettings.modeTampilan,
+          appSettings.customThemeColor
+        );
     const bannerLight = isLightHexColor(effective.bannerFrom);
     const tabBarLight = isLightHexColor(effective.tabBarBg);
     el.style.setProperty('--nav-banner-from', effective.bannerFrom);
@@ -302,7 +349,26 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
     el.style.setProperty('--nav-tab-active-bg', effective.tabActiveBg);
     el.style.setProperty('--nav-tab-active-text', effective.tabActiveText);
     el.style.setProperty('--nav-tab-active-ring', 'rgba(15, 23, 42, 0.2)');
-  }, [draftNavbar, appSettings.temaWarna, appSettings.modeTampilan]);
+  }, [draftNavbar, appSettings.temaWarna, appSettings.customThemeColor, appSettings.modeTampilan]);
+
+  useEffect(() => {
+    const el = borderPreviewRef.current;
+    if (!el) return;
+    const isDark = appSettings.modeTampilan === 'dark';
+    const effective = draftBorder.useCustom
+      ? draftBorder
+      : getDefaultBorderColorsForTheme(
+          appSettings.temaWarna,
+          appSettings.modeTampilan,
+          appSettings.customThemeColor
+        );
+    const subtle = mixHex(effective.defaultBorder, isDark ? '#0F172A' : '#FFFFFF', 0.45);
+    el.style.setProperty('--border-state-default', effective.defaultBorder);
+    el.style.setProperty('--border-state-subtle', subtle);
+    el.style.setProperty('--border-state-input', effective.inputBorder);
+    el.style.setProperty('--border-state-active', effective.activeBorder);
+    el.style.setProperty('--border-state-ring', 'rgba(15, 23, 42, 0.18)');
+  }, [draftBorder, appSettings.temaWarna, appSettings.customThemeColor, appSettings.modeTampilan]);
 
   // Reset & notification states
   const [isResetting, setIsResetting] = useState(false);
@@ -439,13 +505,53 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
       await onSaveAppSettings({
         ...appSettings,
         temaWarna,
+        customThemeColor: '',
       });
-      showSuccessToast('Tema Warna Diperbarui', `Tema "${preset.nama}" aktif di seluruh tampilan.`);
+      setDraftCustomThemeHex(preset.primary.toUpperCase());
+      showSuccessToast(
+        'Tema Warna Diperbarui',
+        `Tema "${preset.nama}" beserta warna seluruh tombol dan aksen aktif di seluruh tampilan.`
+      );
     } catch (err: any) {
       setStatusMessage({
         type: 'error',
         text: err?.message || 'Gagal menyimpan pilihan warna tema.',
       });
+    }
+  };
+
+  const handleCustomThemeInputChange = (rawValue: string) => {
+    const clean = rawValue.toUpperCase().replace(/[^#0-9A-F]/g, '');
+    const withHash = clean.length > 0 && !clean.startsWith('#') ? `#${clean}` : clean;
+    setDraftCustomThemeHex(withHash.slice(0, 7));
+  };
+
+  const handleSaveCustomThemeColor = async () => {
+    const cleanHex = draftCustomThemeHex.trim().toUpperCase();
+    if (!isValidHexColor(cleanHex)) {
+      setStatusMessage({
+        type: 'error',
+        text: 'Kode warna tema/tombol kustom harus format HEX 6 digit yang valid (contoh: #0EA5E9).',
+      });
+      return;
+    }
+    setIsSavingCustomTheme(true);
+    setStatusMessage(null);
+    try {
+      await onSaveAppSettings({
+        ...appSettings,
+        customThemeColor: cleanHex,
+      });
+      const msg = `Warna utama & seluruh tombol aplikasi berhasil diubah ke ${cleanHex}.`;
+      setStatusMessage({ type: 'success', text: msg });
+      showSuccessToast('Warna Tombol & Tema Diperbarui', msg);
+    } catch (err: any) {
+      setStatusMessage({
+        type: 'error',
+        text: err?.message || 'Gagal menyimpan warna tema kustom.',
+      });
+    } finally {
+      setIsSavingCustomTheme(false);
     }
   };
 
@@ -572,6 +678,106 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
       });
     } finally {
       setIsSavingNavbar(false);
+    }
+  };
+
+  const updateDraftBorderField = (
+    field: keyof Omit<BorderStateColors, 'useCustom'>,
+    rawValue: string
+  ) => {
+    const clean = rawValue.toUpperCase().replace(/[^#0-9A-F]/g, '');
+    const withHash = clean.length > 0 && !clean.startsWith('#') ? `#${clean}` : clean;
+    setDraftBorderHex((prev) => ({ ...prev, [field]: withHash.slice(0, 7) }));
+    if (isValidHexColor(withHash)) {
+      setDraftBorder((prev) => ({
+        ...prev,
+        useCustom: true,
+        [field]: withHash,
+      }));
+    }
+  };
+
+  const handleApplyBorderPreset = (colors: Omit<BorderStateColors, 'useCustom'>) => {
+    setDraftBorder({
+      useCustom: true,
+      ...colors,
+    });
+    setDraftBorderHex({ ...colors });
+  };
+
+  const handleSaveBorderSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const borderFields: Array<keyof Omit<BorderStateColors, 'useCustom'>> = [
+      'defaultBorder',
+      'inputBorder',
+      'activeBorder',
+    ];
+    for (const key of borderFields) {
+      if (!isValidHexColor(draftBorderHex[key])) {
+        setStatusMessage({
+          type: 'error',
+          text: 'Pastikan seluruh kode warna Border State berformat HEX 6 digit yang valid (contoh: #E2E8F0).',
+        });
+        return;
+      }
+    }
+
+    setIsSavingBorder(true);
+    setStatusMessage(null);
+    try {
+      const nextBorder: BorderStateColors = {
+        useCustom: draftBorder.useCustom,
+        defaultBorder: draftBorderHex.defaultBorder.toUpperCase(),
+        inputBorder: draftBorderHex.inputBorder.toUpperCase(),
+        activeBorder: draftBorderHex.activeBorder.toUpperCase(),
+      };
+      await onSaveAppSettings({
+        ...appSettings,
+        borderSettings: nextBorder,
+      });
+      const msg = nextBorder.useCustom
+        ? 'Warna Border State kustom berhasil disimpan & langsung diterapkan ke seluruh perangkat.'
+        : 'Warna Border State diatur mengikuti tema aplikasi secara otomatis.';
+      setStatusMessage({ type: 'success', text: msg });
+      showSuccessToast('Border State Diperbarui', msg);
+    } catch (err: any) {
+      setStatusMessage({
+        type: 'error',
+        text: err?.message || 'Gagal menyimpan pengaturan warna Border State.',
+      });
+    } finally {
+      setIsSavingBorder(false);
+    }
+  };
+
+  const handleResetBorderToTheme = async () => {
+    const themeDefaults = getDefaultBorderColorsForTheme(
+      appSettings.temaWarna,
+      appSettings.modeTampilan,
+      appSettings.customThemeColor
+    );
+    setDraftBorder({ ...themeDefaults, useCustom: false });
+    setDraftBorderHex({
+      defaultBorder: themeDefaults.defaultBorder,
+      inputBorder: themeDefaults.inputBorder,
+      activeBorder: themeDefaults.activeBorder,
+    });
+    setIsSavingBorder(true);
+    try {
+      await onSaveAppSettings({
+        ...appSettings,
+        borderSettings: { ...themeDefaults, useCustom: false },
+      });
+      const msg = 'Warna Border State dikembalikan mengikuti tema aplikasi aktif.';
+      setStatusMessage({ type: 'success', text: msg });
+      showSuccessToast('Border State Direset', msg);
+    } catch (err: any) {
+      setStatusMessage({
+        type: 'error',
+        text: err?.message || 'Gagal mereset pengaturan Border State.',
+      });
+    } finally {
+      setIsSavingBorder(false);
     }
   };
 
@@ -744,7 +950,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
     }
   };
 
-  const activePreset = getThemePreset(appSettings.temaWarna);
+  const activePreset = resolveEffectiveTheme(appSettings.temaWarna, appSettings.customThemeColor);
   const previewBrandName = draftNamaUsaha.trim() || appSettings.namaUsaha || DEFAULT_BUSINESS_NAME;
   const activeManifestPreset = MANIFEST_ICON_PRESETS.find(
     (p) => p.iconUrl === draftManifestIconUrl || rasterizedPresetMap[p.id] === draftManifestIconUrl
@@ -1053,7 +1259,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
                           }}
                           className={`relative aspect-square p-2 rounded-2xl border-2 flex items-center justify-center transition cursor-pointer ${
                             isSelected
-                              ? 'border-red-600 bg-red-50 dark:bg-red-950/30 shadow-xs'
+                              ? 'border-orange-500 bg-orange-50 dark:bg-orange-950/30 shadow-xs'
                               : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-slate-300'
                           }`}
                         >
@@ -1063,7 +1269,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
                             className="w-10 h-10 aspect-square rounded-xl object-cover"
                           />
                           {isSelected && (
-                            <span className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-red-600 text-white flex items-center justify-center shadow">
+                            <span className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-orange-600 text-white flex items-center justify-center shadow">
                               <Check className="w-2.5 h-2.5 stroke-[3]" />
                             </span>
                           )}
@@ -1674,11 +1880,11 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
         {/* Warna Tema */}
         <div className="space-y-3">
           <div className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
-            2. Warna Aksen &amp; Identitas Brand
+            2. Warna Aksen, Tombol &amp; Identitas Brand
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {THEME_COLOR_PRESETS.map((preset) => {
-              const isSelected = appSettings.temaWarna === preset.id;
+              const isSelected = appSettings.temaWarna === preset.id && !appSettings.customThemeColor;
               return (
                 <button
                   key={preset.id}
@@ -1714,6 +1920,56 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
                 </button>
               );
             })}
+          </div>
+
+          {/* Warna Kustom Tombol & Aksen */}
+          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <input
+                type="color"
+                aria-label="Pilih warna tombol dan tema kustom"
+                value={isValidHexColor(draftCustomThemeHex) ? draftCustomThemeHex : activePreset.primary}
+                onChange={(e) => handleCustomThemeInputChange(e.target.value)}
+                className="w-10 h-10 rounded-xl border border-slate-300 dark:border-slate-600 cursor-pointer bg-transparent p-0 shrink-0"
+              />
+              <div className="min-w-0">
+                <div className="text-xs font-black text-slate-800 dark:text-slate-100">
+                  3. Warna Tombol &amp; Aksen Kustom (Bebas)
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Pilih kode warna bebas untuk mengubah seluruh tombol utama, tab aktif, dan aksen aplikasi.
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <input
+                type="text"
+                maxLength={7}
+                value={draftCustomThemeHex}
+                onChange={(e) => handleCustomThemeInputChange(e.target.value)}
+                placeholder="#EA580C"
+                className="w-24 px-2.5 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-xl font-mono font-bold text-xs text-slate-800 dark:text-slate-100 uppercase text-center"
+              />
+              {appSettings.customThemeColor && (
+                <button
+                  type="button"
+                  disabled={isSavingCustomTheme}
+                  onClick={() => handleSelectThemeColor(appSettings.temaWarna)}
+                  className="px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold rounded-xl text-xs cursor-pointer transition"
+                >
+                  Pakai Preset
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={isSavingCustomTheme}
+                onClick={handleSaveCustomThemeColor}
+                className="px-4 py-2 brand-gradient hover:opacity-95 disabled:opacity-60 text-white font-extrabold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer transition shadow-sm"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{isSavingCustomTheme ? 'Menyimpan...' : 'Terapkan Warna Tombol'}</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -2044,6 +2300,317 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
               <>
                 <Save className="w-4 h-4" />
                 <span>Simpan Warna Navigator Bar</span>
+              </>
+            )}
+          </button>
+        </div>
+      </form>
+
+      {/* SECTION 2C: PENGATURAN WARNA BORDER STATE */}
+      <form
+        onSubmit={handleSaveBorderSettings}
+        className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-6"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
+          <div>
+            <h3 className="font-black text-base text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Square className="w-5 h-5 text-orange-600 dark:text-orange-400" />
+              <span>Pengaturan Warna Border State</span>
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Sesuaikan warna garis tepi (border) untuk kondisi default kartu, input formulir, serta status aktif &amp; fokus.
+            </p>
+          </div>
+          <span
+            className={`px-3 py-1 rounded-lg text-[11px] font-extrabold border self-start sm:self-auto ${
+              draftBorder.useCustom
+                ? 'bg-orange-50 dark:bg-orange-950/60 border-orange-200 dark:border-orange-800 text-orange-700 dark:text-orange-300'
+                : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            {draftBorder.useCustom ? 'Mode Border Kustom' : 'Mengikuti Tema Utama'}
+          </span>
+        </div>
+
+        {/* Mode Toggle */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              const themeDefaults = getDefaultBorderColorsForTheme(
+                appSettings.temaWarna,
+                appSettings.modeTampilan,
+                appSettings.customThemeColor
+              );
+              setDraftBorder({ ...themeDefaults, useCustom: false });
+              setDraftBorderHex({
+                defaultBorder: themeDefaults.defaultBorder,
+                inputBorder: themeDefaults.inputBorder,
+                activeBorder: themeDefaults.activeBorder,
+              });
+            }}
+            className={`p-3.5 rounded-2xl border-2 text-left flex items-center justify-between transition cursor-pointer ${
+              !draftBorder.useCustom
+                ? 'border-orange-500 bg-orange-50/70 dark:bg-orange-950/40'
+                : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 hover:border-slate-300'
+            }`}
+          >
+            <div>
+              <div className="font-black text-xs text-slate-900 dark:text-slate-100">
+                Ikuti Tema Aplikasi (Otomatis)
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                Border default &amp; fokus otomatis mengikuti pilihan tema dan mode layar
+              </div>
+            </div>
+            {!draftBorder.useCustom && (
+              <span className="w-6 h-6 rounded-full bg-orange-600 text-white flex items-center justify-center shrink-0">
+                <Check className="w-3.5 h-3.5 stroke-[3]" />
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setDraftBorder((prev) => ({
+                ...prev,
+                useCustom: true,
+              }))
+            }
+            className={`p-3.5 rounded-2xl border-2 text-left flex items-center justify-between transition cursor-pointer ${
+              draftBorder.useCustom
+                ? 'border-orange-500 bg-orange-50/70 dark:bg-orange-950/40'
+                : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 hover:border-slate-300'
+            }`}
+          >
+            <div>
+              <div className="font-black text-xs text-slate-900 dark:text-slate-100">
+                Sesuaikan Warna Border State (Kustom)
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                Atur warna border default kartu, input form, dan border aktif/fokus secara bebas
+              </div>
+            </div>
+            {draftBorder.useCustom && (
+              <span className="w-6 h-6 rounded-full bg-orange-600 text-white flex items-center justify-center shrink-0">
+                <Check className="w-3.5 h-3.5 stroke-[3]" />
+              </span>
+            )}
+          </button>
+        </div>
+
+        {/* Live Preview Border State */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <span className="flex items-center gap-1.5">
+              <Eye className="w-3.5 h-3.5" />
+              <span>Pratinjau Langsung Border State</span>
+            </span>
+            <span className="normal-case font-medium">
+              Klik kolom input di pratinjau untuk melihat efek fokus
+            </span>
+          </div>
+
+          <div
+            ref={borderPreviewRef}
+            className="border-preview-card rounded-2xl border-2 bg-slate-50/60 dark:bg-slate-800/40 p-4 space-y-3 transition-colors"
+          >
+            <div className="border-preview-divider border-b pb-2.5 flex items-center justify-between text-xs">
+              <span className="font-black text-slate-800 dark:text-slate-100">
+                Kartu Panel (Border Default)
+              </span>
+              <span className="text-[11px] font-mono font-bold text-slate-500 dark:text-slate-400">
+                {draftBorder.defaultBorder}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="space-y-1">
+                <span className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                  Input Form ({draftBorder.inputBorder})
+                </span>
+                <input
+                  type="text"
+                  readOnly
+                  value="Contoh Kolom Input (klik untuk cek fokus)"
+                  className="border-preview-input w-full px-3 py-2 rounded-xl border-2 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-semibold outline-none transition"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <span className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                  Status Aktif / Terpilih ({draftBorder.activeBorder})
+                </span>
+                <div className="border-preview-active px-3 py-2 rounded-xl border-2 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 font-black flex items-center justify-between">
+                  <span>Pilihan Aktif</span>
+                  <span className="w-5 h-5 rounded-full bg-orange-600 text-white flex items-center justify-center">
+                    <Check className="w-3 h-3 stroke-[3]" />
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Preset Pilihan Cepat Border State */}
+        <div className="space-y-2.5">
+          <div className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
+            Pilihan Cepat Kombinasi Border State
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {BORDER_COLOR_PRESETS.map((preset) => {
+              const isSelected =
+                draftBorder.useCustom &&
+                draftBorder.defaultBorder === preset.colors.defaultBorder &&
+                draftBorder.inputBorder === preset.colors.inputBorder &&
+                draftBorder.activeBorder === preset.colors.activeBorder;
+
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => handleApplyBorderPreset(preset.colors)}
+                  className={`p-3 rounded-2xl border-2 text-left flex items-center justify-between gap-2.5 transition cursor-pointer ${
+                    isSelected
+                      ? 'border-orange-500 bg-orange-50/60 dark:bg-slate-800 shadow-xs'
+                      : 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-600'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <svg
+                      viewBox="0 0 40 40"
+                      className="w-9 h-9 rounded-xl shrink-0 bg-white dark:bg-slate-900"
+                      aria-hidden="true"
+                    >
+                      <rect
+                        x="2"
+                        y="2"
+                        width="36"
+                        height="36"
+                        rx="8"
+                        fill="none"
+                        stroke={preset.colors.defaultBorder}
+                        strokeWidth="3"
+                      />
+                      <rect
+                        x="7"
+                        y="8"
+                        width="26"
+                        height="10"
+                        rx="3"
+                        fill="none"
+                        stroke={preset.colors.inputBorder}
+                        strokeWidth="2.2"
+                      />
+                      <rect
+                        x="7"
+                        y="22"
+                        width="26"
+                        height="10"
+                        rx="3"
+                        fill="none"
+                        stroke={preset.colors.activeBorder}
+                        strokeWidth="2.5"
+                      />
+                    </svg>
+                    <div className="min-w-0">
+                      <div className="font-black text-xs text-slate-900 dark:text-slate-100 truncate">
+                        {preset.nama}
+                      </div>
+                      <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                        {preset.deskripsi}
+                      </div>
+                    </div>
+                  </div>
+                  {isSelected && (
+                    <span className="w-5 h-5 rounded-full bg-orange-600 text-white flex items-center justify-center shrink-0">
+                      <Check className="w-3 h-3 stroke-[3]" />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Custom Color Pickers Border State */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {(
+            [
+              {
+                key: 'defaultBorder',
+                label: 'Border Default (Kartu & Panel)',
+                hint: 'Garis tepi kartu, tabel, dan kotak panel',
+              },
+              {
+                key: 'inputBorder',
+                label: 'Border Input & Form',
+                hint: 'Garis kolom ketik, pilihan dropdown & catatan',
+              },
+              {
+                key: 'activeBorder',
+                label: 'Border Aktif & Fokus',
+                hint: 'Garis saat item dipilih atau kolom difokuskan',
+              },
+            ] as const
+          ).map((item) => (
+            <div
+              key={item.key}
+              className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2.5"
+            >
+              <div>
+                <div className="text-xs font-black text-slate-800 dark:text-slate-100">
+                  {item.label}
+                </div>
+                <div className="text-[10px] text-slate-500 dark:text-slate-400">{item.hint}</div>
+              </div>
+              <div className="flex items-center justify-between gap-2 bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
+                <input
+                  type="color"
+                  aria-label={item.label}
+                  value={draftBorder[item.key]}
+                  onChange={(e) => updateDraftBorderField(item.key, e.target.value)}
+                  className="w-8 h-8 rounded-lg border border-slate-300 dark:border-slate-600 cursor-pointer bg-transparent p-0 shrink-0"
+                />
+                <input
+                  type="text"
+                  maxLength={7}
+                  value={draftBorderHex[item.key]}
+                  onChange={(e) => updateDraftBorderField(item.key, e.target.value)}
+                  placeholder="#E2E8F0"
+                  className="w-28 px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg font-mono font-bold text-[11px] text-slate-800 dark:text-slate-100 uppercase text-center"
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <button
+            type="button"
+            disabled={isSavingBorder}
+            onClick={handleResetBorderToTheme}
+            className="w-full sm:w-auto px-4 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer transition"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Reset Ikuti Tema Aplikasi</span>
+          </button>
+
+          <button
+            type="submit"
+            disabled={isSavingBorder}
+            className="w-full sm:w-auto px-6 py-3 brand-gradient hover:opacity-95 disabled:opacity-60 text-white font-extrabold rounded-2xl shadow-lg flex items-center justify-center gap-2 cursor-pointer transition active:scale-95 text-xs"
+          >
+            {isSavingBorder ? (
+              <>
+                <RefreshCw className="w-4 h-4 animate-spin" />
+                <span>Menyimpan...</span>
+              </>
+            ) : (
+              <>
+                <Save className="w-4 h-4" />
+                <span>Simpan Warna Border State</span>
               </>
             )}
           </button>

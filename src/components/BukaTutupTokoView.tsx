@@ -1721,7 +1721,7 @@ Status Toko: TETAP BUKA (Siap lanjut shift berikutnya / tutup toko)`;
             <button
               type="button"
               onClick={() => setSubmittedShift(null)}
-              className="w-full py-2.5 bg-slate-900 dark:bg-orange-600 hover:bg-black dark:hover:bg-orange-700 text-white font-black rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+              className="w-full py-2.5 bg-orange-600 hover:bg-orange-700 text-white font-black rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <span>Selesai</span>
               <ArrowRight className="w-4 h-4" />

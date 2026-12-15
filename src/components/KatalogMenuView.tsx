@@ -774,7 +774,7 @@ export const KatalogMenuView: React.FC<KatalogMenuViewProps> = ({
                 onClick={() => setSelectedCategory(cat)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer transition ${
                   selectedCategory === cat
-                    ? 'bg-slate-900 dark:bg-orange-600 text-white'
+                    ? 'brand-tab-active shadow-xs'
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
               >

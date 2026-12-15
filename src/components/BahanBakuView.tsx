@@ -354,7 +354,7 @@ export const BahanBakuView: React.FC<BahanBakuViewProps> = ({
                       ? 'bg-rose-600 text-white shadow-xs'
                       : st === 'Aktif'
                       ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 shadow-xs'
+                      : 'brand-tab-active'
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
               >
@@ -382,7 +382,7 @@ export const BahanBakuView: React.FC<BahanBakuViewProps> = ({
               onClick={() => setSelectedBranchFilter('ALL')}
               className={`px-3 py-1 rounded-xl text-xs font-bold transition cursor-pointer ${
                 selectedBranchFilter === 'ALL'
-                  ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 shadow-xs'
+                  ? 'brand-tab-active'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
               }`}
             >

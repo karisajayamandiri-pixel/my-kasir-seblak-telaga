@@ -2093,7 +2093,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
                   <button
                     type="button"
                     onClick={handleSaveInlineQuota}
-                    className="px-3 py-1.5 bg-slate-900 dark:bg-orange-600 hover:bg-black dark:hover:bg-orange-700 text-white text-[11px] font-bold rounded-lg flex items-center gap-1 cursor-pointer transition whitespace-nowrap"
+                    className="px-3 py-1.5 bg-orange-600 hover:bg-orange-700 text-white text-[11px] font-bold rounded-lg flex items-center gap-1 cursor-pointer transition whitespace-nowrap"
                   >
                     <Save className="w-3 h-3" />
                     <span>Simpan</span>
@@ -3986,7 +3986,7 @@ _Catatan: Dokumen rincian slip gaji resmi diterbitkan oleh Manajemen Pusat ${bra
             <button
               type="button"
               onClick={() => setAbsensiNotice(null)}
-              className="w-full py-2.5 bg-slate-900 dark:bg-orange-600 hover:bg-black dark:hover:bg-orange-700 text-white font-black rounded-xl text-xs cursor-pointer"
+              className="w-full py-2.5 bg-orange-600 hover:bg-orange-700 text-white font-black rounded-xl text-xs cursor-pointer transition"
             >
               Mengerti
             </button>

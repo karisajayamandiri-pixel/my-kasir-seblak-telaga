@@ -863,7 +863,7 @@ export const PesananView: React.FC<PesananViewProps> = ({
           onClick={() => setFilterStatus('Semua')}
           className={`p-3 rounded-2xl border text-left transition cursor-pointer ${
             filterStatus === 'Semua'
-              ? 'bg-slate-900 dark:bg-slate-700 text-white border-slate-900 dark:border-slate-600 shadow-sm ring-2 ring-slate-900/10'
+              ? 'brand-tab-active border-transparent shadow-sm'
               : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-slate-300 text-slate-700 dark:text-slate-200'
           }`}
         >
@@ -3168,7 +3168,7 @@ export const PesananView: React.FC<PesananViewProps> = ({
             <button
               type="button"
               onClick={() => setPesananNotice(null)}
-              className="w-full py-2.5 bg-slate-900 dark:bg-orange-600 hover:bg-black dark:hover:bg-orange-700 text-white font-black rounded-xl text-xs cursor-pointer transition"
+              className="w-full py-2.5 bg-orange-600 hover:bg-orange-700 text-white font-black rounded-xl text-xs cursor-pointer transition"
             >
               Mengerti
             </button>

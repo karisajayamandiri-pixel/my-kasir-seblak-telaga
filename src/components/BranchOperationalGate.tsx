@@ -130,7 +130,7 @@ export const BranchOperationalGate: React.FC<BranchOperationalGateProps> = ({
             <button
               type="button"
               onClick={() => onNavigateToTab('absensi')}
-              className="w-full py-2 px-3 bg-slate-900 dark:bg-orange-600 hover:opacity-90 text-white font-bold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition"
+              className="w-full py-2 px-3 bg-orange-600 hover:bg-orange-700 text-white font-bold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition"
             >
               <Clock className="w-3.5 h-3.5" />
               <span>Ke Menu Absensi</span>

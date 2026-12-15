@@ -590,14 +590,23 @@ export interface NavbarCustomColors {
   tabActiveText: string;
 }
 
+export interface BorderStateColors {
+  useCustom: boolean;
+  defaultBorder: string;
+  inputBorder: string;
+  activeBorder: string;
+}
+
 export interface AppSettings {
   id: string;
   namaUsaha: string;
   tagline?: string;
   logoUrl: string;
   temaWarna: ThemeColorId;
+  customThemeColor?: string;
   modeTampilan: ThemeMode;
   navbarSettings?: NavbarCustomColors;
+  borderSettings?: BorderStateColors;
   tarifDelivery1Km?: number; // Biaya pengiriman dasar (default: 2500 atau 3000)
   tarifDeliveryPer500m?: number; // Tambahan biaya per 0.5 km (default: 500)
   kategoriMenu?: MenuCategoryItem[]; // Daftar kategori menu katalog & POS yang dapat ditambah/edit/hapus

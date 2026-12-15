@@ -987,7 +987,7 @@ export const PosView: React.FC<PosViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onNavigateToTab('absensi')}
-                    className="w-full py-2 px-3 bg-slate-900 dark:bg-orange-600 hover:opacity-90 text-white font-bold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition"
+                    className="w-full py-2 px-3 bg-orange-600 hover:bg-orange-700 text-white font-bold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition"
                   >
                     <Clock className="w-3.5 h-3.5" />
                     <span>Ke Menu Absensi</span>
@@ -1072,7 +1072,7 @@ export const PosView: React.FC<PosViewProps> = ({
                     onClick={() => setSelectedCategory(cat)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition cursor-pointer ${
                       selectedCategory === cat
-                        ? 'bg-slate-900 dark:bg-orange-600 text-white shadow-xs'
+                        ? 'brand-tab-active shadow-xs'
                         : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                     }`}
                   >

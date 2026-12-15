@@ -1,4 +1,11 @@
-import { AppSettings, MenuCategoryItem, NavbarCustomColors, ThemeColorId, ThemeMode } from '../types';
+import {
+  AppSettings,
+  BorderStateColors,
+  MenuCategoryItem,
+  NavbarCustomColors,
+  ThemeColorId,
+  ThemeMode,
+} from '../types';
 
 export const DEFAULT_BUSINESS_NAME = 'TELAGA WARNA';
 export const DEFAULT_TAGLINE = 'Pedas Gurih Bikin Nagih';
@@ -158,18 +165,111 @@ export const NAVBAR_COLOR_PRESETS: NavbarColorPreset[] = [
   },
 ];
 
+export const DEFAULT_BORDER_COLORS: BorderStateColors = {
+  useCustom: false,
+  defaultBorder: '#E2E8F0',
+  inputBorder: '#CBD5E1',
+  activeBorder: '#EA580C',
+};
+
+export interface BorderColorPreset {
+  id: string;
+  nama: string;
+  deskripsi: string;
+  colors: Omit<BorderStateColors, 'useCustom'>;
+}
+
+export const BORDER_COLOR_PRESETS: BorderColorPreset[] = [
+  {
+    id: 'clean-slate',
+    nama: 'Abu Halus (Default)',
+    deskripsi: 'Garis bersih netral untuk operasional harian',
+    colors: {
+      defaultBorder: '#E2E8F0',
+      inputBorder: '#CBD5E1',
+      activeBorder: '#EA580C',
+    },
+  },
+  {
+    id: 'ocean-line',
+    nama: 'Biru Korporat',
+    deskripsi: 'Garis kartu & fokus biru segar profesional',
+    colors: {
+      defaultBorder: '#BFDBFE',
+      inputBorder: '#93C5FD',
+      activeBorder: '#0284C7',
+    },
+  },
+  {
+    id: 'emerald-line',
+    nama: 'Hijau Zamrud',
+    deskripsi: 'Garis sejuk natural dengan sorotan hijau',
+    colors: {
+      defaultBorder: '#A7F3D0',
+      inputBorder: '#6EE7B7',
+      activeBorder: '#059669',
+    },
+  },
+  {
+    id: 'royal-line',
+    nama: 'Ungu Kontemporer',
+    deskripsi: 'Bingkai elegan bernuansa ungu modern',
+    colors: {
+      defaultBorder: '#DDD6FE',
+      inputBorder: '#C4B5FD',
+      activeBorder: '#7C3AED',
+    },
+  },
+  {
+    id: 'amber-line',
+    nama: 'Karamel Hangat',
+    deskripsi: 'Garis bernuansa emas hangat yang tegas',
+    colors: {
+      defaultBorder: '#FDE68A',
+      inputBorder: '#FCD34D',
+      activeBorder: '#B45309',
+    },
+  },
+  {
+    id: 'slate-bold',
+    nama: 'Kontras Gelap Tegas',
+    deskripsi: 'Border lebih tegas & jelas di layar terang/gelap',
+    colors: {
+      defaultBorder: '#64748B',
+      inputBorder: '#475569',
+      activeBorder: '#0F172A',
+    },
+  },
+];
+
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   id: 'branding',
   namaUsaha: DEFAULT_BUSINESS_NAME,
   tagline: DEFAULT_TAGLINE,
   logoUrl: DEFAULT_LOGO_URL,
   temaWarna: 'sunset',
+  customThemeColor: '',
   modeTampilan: 'light',
   navbarSettings: DEFAULT_NAVBAR_COLORS,
+  borderSettings: DEFAULT_BORDER_COLORS,
   tarifDelivery1Km: 2500,
   tarifDeliveryPer500m: 500,
   kategoriMenu: DEFAULT_MENU_CATEGORIES,
 };
+
+export interface ThemePaletteScale {
+  50: string;
+  100: string;
+  200: string;
+  300: string;
+  400: string;
+  500: string;
+  600: string;
+  700: string;
+  800: string;
+  900: string;
+  950: string;
+}
 
 export interface ThemePresetDefinition {
   id: ThemeColorId;
@@ -189,6 +289,7 @@ export interface ThemePresetDefinition {
   loginBgVia: string;
   loginBgTo: string;
   swatchHex: [string, string];
+  palette: ThemePaletteScale;
 }
 
 export const THEME_COLOR_PRESETS: ThemePresetDefinition[] = [
@@ -210,6 +311,19 @@ export const THEME_COLOR_PRESETS: ThemePresetDefinition[] = [
     loginBgVia: '#fff7ed',
     loginBgTo: '#fee2e2',
     swatchHex: ['#e53935', '#ff6f00'],
+    palette: {
+      50: '#fff7ed',
+      100: '#ffedd5',
+      200: '#fed7aa',
+      300: '#fdba74',
+      400: '#fb923c',
+      500: '#f97316',
+      600: '#ea580c',
+      700: '#c2410c',
+      800: '#9a3412',
+      900: '#7c2d12',
+      950: '#431407',
+    },
   },
   {
     id: 'ocean',
@@ -229,6 +343,19 @@ export const THEME_COLOR_PRESETS: ThemePresetDefinition[] = [
     loginBgVia: '#f0f9ff',
     loginBgTo: '#ecfeff',
     swatchHex: ['#1d4ed8', '#0891b2'],
+    palette: {
+      50: '#f0f9ff',
+      100: '#e0f2fe',
+      200: '#bae6fd',
+      300: '#7dd3fc',
+      400: '#38bdf8',
+      500: '#0ea5e9',
+      600: '#0284c7',
+      700: '#0369a1',
+      800: '#075985',
+      900: '#0c4a6e',
+      950: '#082f49',
+    },
   },
   {
     id: 'emerald',
@@ -248,6 +375,19 @@ export const THEME_COLOR_PRESETS: ThemePresetDefinition[] = [
     loginBgVia: '#f0fdf4',
     loginBgTo: '#f0fdfa',
     swatchHex: ['#047857', '#0d9488'],
+    palette: {
+      50: '#ecfdf5',
+      100: '#d1fae5',
+      200: '#a7f3d0',
+      300: '#6ee7b7',
+      400: '#34d399',
+      500: '#10b981',
+      600: '#059669',
+      700: '#047857',
+      800: '#065f46',
+      900: '#064e3b',
+      950: '#022c22',
+    },
   },
   {
     id: 'royal',
@@ -267,6 +407,19 @@ export const THEME_COLOR_PRESETS: ThemePresetDefinition[] = [
     loginBgVia: '#faf5ff',
     loginBgTo: '#fdf4ff',
     swatchHex: ['#6d28d9', '#c026d3'],
+    palette: {
+      50: '#f5f3ff',
+      100: '#ede9fe',
+      200: '#ddd6fe',
+      300: '#c4b5fd',
+      400: '#a78bfa',
+      500: '#8b5cf6',
+      600: '#7c3aed',
+      700: '#6d28d9',
+      800: '#5b21b6',
+      900: '#4c1d95',
+      950: '#2e1065',
+    },
   },
   {
     id: 'amber',
@@ -286,6 +439,19 @@ export const THEME_COLOR_PRESETS: ThemePresetDefinition[] = [
     loginBgVia: '#fef3c7',
     loginBgTo: '#ffedd5',
     swatchHex: ['#78350f', '#d97706'],
+    palette: {
+      50: '#fffbeb',
+      100: '#fef3c7',
+      200: '#fde68a',
+      300: '#fcd34d',
+      400: '#fbbf24',
+      500: '#d97706',
+      600: '#b45309',
+      700: '#92400e',
+      800: '#78350f',
+      900: '#5c280b',
+      950: '#451a03',
+    },
   },
   {
     id: 'slate',
@@ -305,6 +471,19 @@ export const THEME_COLOR_PRESETS: ThemePresetDefinition[] = [
     loginBgVia: '#f1f5f9',
     loginBgTo: '#e2e8f0',
     swatchHex: ['#0f172a', '#475569'],
+    palette: {
+      50: '#f8fafc',
+      100: '#f1f5f9',
+      200: '#e2e8f0',
+      300: '#cbd5e1',
+      400: '#94a3b8',
+      500: '#475569',
+      600: '#1e293b',
+      700: '#0f172a',
+      800: '#0f172a',
+      900: '#020617',
+      950: '#020617',
+    },
   },
 ];
 
@@ -330,6 +509,29 @@ function hexToRgb(hex: string): { r: number; g: number; b: number } | null {
   };
 }
 
+function rgbToHex(r: number, g: number, b: number): string {
+  const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
+  return (
+    '#' +
+    [clamp(r), clamp(g), clamp(b)]
+      .map((c) => c.toString(16).padStart(2, '0'))
+      .join('')
+      .toUpperCase()
+  );
+}
+
+export function mixHex(hexA: string, hexB: string, weightB: number): string {
+  const a = hexToRgb(hexA);
+  const b = hexToRgb(hexB);
+  if (!a || !b) return hexA;
+  const t = Math.max(0, Math.min(1, weightB));
+  return rgbToHex(
+    a.r * (1 - t) + b.r * t,
+    a.g * (1 - t) + b.g * t,
+    a.b * (1 - t) + b.b * t
+  );
+}
+
 export function isLightHexColor(hex: string): boolean {
   const rgb = hexToRgb(hex);
   if (!rgb) return false;
@@ -337,30 +539,87 @@ export function isLightHexColor(hex: string): boolean {
   return luminance > 0.65;
 }
 
+export function buildThemeFromCustomHex(
+  customHex: string,
+  basePresetId: ThemeColorId = 'sunset'
+): ThemePresetDefinition {
+  const clean = sanitizeHexColor(customHex, '#EA580C');
+  const rgb = hexToRgb(clean) || { r: 234, g: 88, b: 12 };
+  const palette: ThemePaletteScale = {
+    50: mixHex(clean, '#FFFFFF', 0.94),
+    100: mixHex(clean, '#FFFFFF', 0.86),
+    200: mixHex(clean, '#FFFFFF', 0.72),
+    300: mixHex(clean, '#FFFFFF', 0.52),
+    400: mixHex(clean, '#FFFFFF', 0.28),
+    500: mixHex(clean, '#FFFFFF', 0.12),
+    600: clean,
+    700: mixHex(clean, '#0F172A', 0.18),
+    800: mixHex(clean, '#0F172A', 0.34),
+    900: mixHex(clean, '#0F172A', 0.52),
+    950: mixHex(clean, '#0F172A', 0.72),
+  };
+
+  return {
+    id: basePresetId,
+    nama: `Warna Kustom (${clean})`,
+    deskripsi: 'Warna tombol dan aksen pilihan kustom',
+    gradientFrom: palette[700],
+    gradientVia: clean,
+    gradientTo: palette[500],
+    primary: clean,
+    primaryHover: palette[700],
+    accent: palette[500],
+    softBg: palette[50],
+    softBorder: palette[200],
+    softText: palette[700],
+    ring: `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.35)`,
+    loginBgFrom: palette[50],
+    loginBgVia: palette[100],
+    loginBgTo: palette[200],
+    swatchHex: [palette[700], clean],
+    palette,
+  };
+}
+
+export function resolveEffectiveTheme(
+  temaWarna?: ThemeColorId,
+  customThemeColor?: string
+): ThemePresetDefinition {
+  const cleanCustom = sanitizeHexColor(customThemeColor, '');
+  if (cleanCustom) {
+    return buildThemeFromCustomHex(cleanCustom, temaWarna || 'sunset');
+  }
+  return getThemePreset(temaWarna);
+}
+
 export function getDefaultNavbarColorsForTheme(
   temaWarna?: ThemeColorId,
-  modeTampilan?: ThemeMode
+  modeTampilan?: ThemeMode,
+  customThemeColor?: string
 ): NavbarCustomColors {
-  const preset = getThemePreset(temaWarna);
+  const preset = resolveEffectiveTheme(temaWarna, customThemeColor);
   const isDark = modeTampilan === 'dark';
+  const activeText = isLightHexColor(preset.primary) ? '#0F172A' : '#FFFFFF';
+  const bannerText = isLightHexColor(preset.gradientFrom) ? '#0F172A' : '#FFFFFF';
   return {
     useCustom: false,
     bannerFrom: preset.gradientFrom.toUpperCase(),
     bannerTo: preset.gradientTo.toUpperCase(),
-    bannerText: '#FFFFFF',
+    bannerText,
     tabBarBg: isDark ? '#0F172A' : '#FFFFFF',
     tabText: isDark ? '#CBD5E1' : '#475569',
     tabActiveBg: preset.primary.toUpperCase(),
-    tabActiveText: '#FFFFFF',
+    tabActiveText: activeText,
   };
 }
 
 export function normalizeNavbarSettings(
   raw?: Partial<NavbarCustomColors> | null,
   temaWarna?: ThemeColorId,
-  modeTampilan?: ThemeMode
+  modeTampilan?: ThemeMode,
+  customThemeColor?: string
 ): NavbarCustomColors {
-  const fallback = getDefaultNavbarColorsForTheme(temaWarna, modeTampilan);
+  const fallback = getDefaultNavbarColorsForTheme(temaWarna, modeTampilan, customThemeColor);
   return {
     useCustom: Boolean(raw?.useCustom),
     bannerFrom: sanitizeHexColor(raw?.bannerFrom, fallback.bannerFrom),
@@ -373,12 +632,43 @@ export function normalizeNavbarSettings(
   };
 }
 
+export function getDefaultBorderColorsForTheme(
+  temaWarna?: ThemeColorId,
+  modeTampilan?: ThemeMode,
+  customThemeColor?: string
+): BorderStateColors {
+  const preset = resolveEffectiveTheme(temaWarna, customThemeColor);
+  const isDark = modeTampilan === 'dark';
+  return {
+    useCustom: false,
+    defaultBorder: isDark ? '#1E293B' : '#E2E8F0',
+    inputBorder: isDark ? '#334155' : '#CBD5E1',
+    activeBorder: preset.primary.toUpperCase(),
+  };
+}
+
+export function normalizeBorderSettings(
+  raw?: Partial<BorderStateColors> | null,
+  temaWarna?: ThemeColorId,
+  modeTampilan?: ThemeMode,
+  customThemeColor?: string
+): BorderStateColors {
+  const fallback = getDefaultBorderColorsForTheme(temaWarna, modeTampilan, customThemeColor);
+  return {
+    useCustom: Boolean(raw?.useCustom),
+    defaultBorder: sanitizeHexColor(raw?.defaultBorder, fallback.defaultBorder),
+    inputBorder: sanitizeHexColor(raw?.inputBorder, fallback.inputBorder),
+    activeBorder: sanitizeHexColor(raw?.activeBorder, fallback.activeBorder),
+  };
+}
+
 export function normalizeAppSettings(raw?: Partial<AppSettings> | null): AppSettings {
   const baseTarif1Km = Number(raw?.tarifDelivery1Km);
   const step500m = Number(raw?.tarifDeliveryPer500m);
   const temaWarna = THEME_COLOR_PRESETS.some((t) => t.id === raw?.temaWarna)
     ? (raw?.temaWarna as ThemeColorId)
     : 'sunset';
+  const customThemeColor = sanitizeHexColor(raw?.customThemeColor, '');
   const modeTampilan: ThemeMode = raw?.modeTampilan === 'dark' ? 'dark' : 'light';
   return {
     id: raw?.id || 'branding',
@@ -386,8 +676,10 @@ export function normalizeAppSettings(raw?: Partial<AppSettings> | null): AppSett
     tagline: raw?.tagline !== undefined ? raw.tagline : DEFAULT_TAGLINE,
     logoUrl: (raw?.logoUrl || DEFAULT_LOGO_URL).trim() || DEFAULT_LOGO_URL,
     temaWarna,
+    customThemeColor,
     modeTampilan,
-    navbarSettings: normalizeNavbarSettings(raw?.navbarSettings, temaWarna, modeTampilan),
+    navbarSettings: normalizeNavbarSettings(raw?.navbarSettings, temaWarna, modeTampilan, customThemeColor),
+    borderSettings: normalizeBorderSettings(raw?.borderSettings, temaWarna, modeTampilan, customThemeColor),
     tarifDelivery1Km: !isNaN(baseTarif1Km) && baseTarif1Km >= 0 ? baseTarif1Km : 2500,
     tarifDeliveryPer500m: !isNaN(step500m) && step500m >= 0 ? step500m : 500,
     kategoriMenu: normalizeMenuCategories(raw?.kategoriMenu),
@@ -423,22 +715,50 @@ export function replaceBusinessNameText(
 }
 
 export function resolveEffectiveNavbarColors(settings: AppSettings): NavbarCustomColors {
-  const defaults = getDefaultNavbarColorsForTheme(settings.temaWarna, settings.modeTampilan);
+  const defaults = getDefaultNavbarColorsForTheme(
+    settings.temaWarna,
+    settings.modeTampilan,
+    settings.customThemeColor
+  );
   if (!settings.navbarSettings?.useCustom) {
     return defaults;
   }
-  return normalizeNavbarSettings(settings.navbarSettings, settings.temaWarna, settings.modeTampilan);
+  return normalizeNavbarSettings(
+    settings.navbarSettings,
+    settings.temaWarna,
+    settings.modeTampilan,
+    settings.customThemeColor
+  );
+}
+
+export function resolveEffectiveBorderColors(settings: AppSettings): BorderStateColors {
+  const defaults = getDefaultBorderColorsForTheme(
+    settings.temaWarna,
+    settings.modeTampilan,
+    settings.customThemeColor
+  );
+  if (!settings.borderSettings?.useCustom) {
+    return defaults;
+  }
+  return normalizeBorderSettings(
+    settings.borderSettings,
+    settings.temaWarna,
+    settings.modeTampilan,
+    settings.customThemeColor
+  );
 }
 
 export function applyAppTheme(settings: AppSettings): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  const preset = getThemePreset(settings.temaWarna);
+  const preset = resolveEffectiveTheme(settings.temaWarna, settings.customThemeColor);
   const isDark = settings.modeTampilan === 'dark';
+  const isLightPrimary = isLightHexColor(preset.primary);
 
   root.classList.toggle('dark', isDark);
   root.setAttribute('data-theme-mode', settings.modeTampilan);
   root.setAttribute('data-brand-theme', preset.id);
+  root.setAttribute('data-light-primary', isLightPrimary ? 'true' : 'false');
 
   root.style.setProperty('--brand-from', preset.gradientFrom);
   root.style.setProperty('--brand-via', preset.gradientVia);
@@ -446,6 +766,7 @@ export function applyAppTheme(settings: AppSettings): void {
   root.style.setProperty('--brand-primary', preset.primary);
   root.style.setProperty('--brand-primary-hover', preset.primaryHover);
   root.style.setProperty('--brand-accent', preset.accent);
+  root.style.setProperty('--brand-btn-text', isLightPrimary ? '#0F172A' : '#FFFFFF');
   root.style.setProperty('--brand-soft-bg', isDark ? 'rgba(30, 41, 59, 0.7)' : preset.softBg);
   root.style.setProperty('--brand-soft-border', isDark ? '#334155' : preset.softBorder);
   root.style.setProperty('--brand-soft-text', isDark ? '#e2e8f0' : preset.softText);
@@ -453,6 +774,11 @@ export function applyAppTheme(settings: AppSettings): void {
   root.style.setProperty('--brand-login-from', isDark ? '#020617' : preset.loginBgFrom);
   root.style.setProperty('--brand-login-via', isDark ? '#0f172a' : preset.loginBgVia);
   root.style.setProperty('--brand-login-to', isDark ? '#1e293b' : preset.loginBgTo);
+
+  // Sync Tailwind v4 --color-orange-* tokens so all action buttons, active pills, badges & focus rings follow app theme
+  (Object.keys(preset.palette) as unknown as Array<keyof ThemePaletteScale>).forEach((shade) => {
+    root.style.setProperty(`--color-orange-${shade}`, preset.palette[shade]);
+  });
 
   // Navigator bar custom colors
   const nav = resolveEffectiveNavbarColors(settings);
@@ -484,6 +810,24 @@ export function applyAppTheme(settings: AppSettings): void {
   root.style.setProperty('--nav-tab-active-bg', nav.tabActiveBg);
   root.style.setProperty('--nav-tab-active-text', nav.tabActiveText);
   root.style.setProperty('--nav-tab-active-ring', activeRing);
+
+  // Border state colors
+  const border = resolveEffectiveBorderColors(settings);
+  const useCustomBorder = Boolean(settings.borderSettings?.useCustom);
+  const activeBorderRgb = hexToRgb(border.activeBorder);
+  const borderRing = activeBorderRgb
+    ? `rgba(${activeBorderRgb.r}, ${activeBorderRgb.g}, ${activeBorderRgb.b}, 0.28)`
+    : preset.ring;
+  const subtleBorder = mixHex(border.defaultBorder, isDark ? '#0F172A' : '#FFFFFF', 0.45);
+  const softActiveBorder = mixHex(border.activeBorder, isDark ? '#0F172A' : '#FFFFFF', 0.55);
+
+  root.setAttribute('data-custom-border', useCustomBorder ? 'true' : 'false');
+  root.style.setProperty('--border-state-default', border.defaultBorder);
+  root.style.setProperty('--border-state-subtle', subtleBorder);
+  root.style.setProperty('--border-state-input', border.inputBorder);
+  root.style.setProperty('--border-state-active', border.activeBorder);
+  root.style.setProperty('--border-state-soft', softActiveBorder);
+  root.style.setProperty('--border-state-ring', borderRing);
 }
 
 export function syncDocumentBranding(settings: AppSettings): void {
