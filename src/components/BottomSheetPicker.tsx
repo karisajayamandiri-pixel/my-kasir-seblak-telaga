@@ -104,7 +104,7 @@ export function BottomSheetPicker<T = string | number>({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={searchPlaceholder}
               autoFocus
-              className="w-full pl-10 pr-9 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-[#FF6F00] focus:border-transparent transition-all"
+              className="w-full pl-10 pr-9 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-transparent transition-all"
             />
             {searchQuery && (
               <button
@@ -122,7 +122,7 @@ export function BottomSheetPicker<T = string | number>({
         <div className="px-5 py-3 overflow-y-auto space-y-2.5 flex-1 max-h-[58vh]">
           {filteredOptions.length === 0 ? (
             <div className="py-12 px-4 text-center flex flex-col items-center justify-center">
-              <div className="w-14 h-14 rounded-full bg-orange-50 dark:bg-orange-950/60 text-[#FF6F00] flex items-center justify-center mb-3">
+              <div className="w-14 h-14 rounded-full bg-orange-50 dark:bg-orange-950/60 text-orange-600 dark:text-orange-400 flex items-center justify-center mb-3">
                 <Inbox size={26} />
               </div>
               <p className="text-sm font-bold text-slate-700 dark:text-slate-200">{emptyMessage}</p>
@@ -143,7 +143,7 @@ export function BottomSheetPicker<T = string | number>({
                     opt.disabled
                       ? 'bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 opacity-50 cursor-not-allowed'
                       : isSelected
-                      ? 'bg-gradient-to-r from-orange-50/70 to-red-50/50 dark:from-orange-950/60 dark:to-red-950/40 border-[#FF6F00] shadow-sm ring-1 ring-[#FF6F00]'
+                      ? 'bg-gradient-to-r from-orange-50/70 to-red-50/50 dark:from-orange-950/60 dark:to-red-950/40 border-orange-500 shadow-sm ring-1 ring-orange-500'
                       : 'bg-white dark:bg-slate-800/80 border-slate-200/90 dark:border-slate-700 hover:border-orange-300 dark:hover:border-orange-500 hover:shadow-xs'
                   }`}
                 >
@@ -166,7 +166,7 @@ export function BottomSheetPicker<T = string | number>({
                         {opt.title}
                       </h4>
                       {opt.badge && (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-100 dark:bg-orange-950 text-[#FF6F00]">
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-100 dark:bg-orange-950 text-orange-600 dark:text-orange-400">
                           {opt.badge}
                         </span>
                       )}
@@ -184,7 +184,7 @@ export function BottomSheetPicker<T = string | number>({
                         </span>
                       )}
                       {opt.price !== undefined && (
-                        <span className="text-xs font-black text-[#FF6F00] tabular-nums">
+                        <span className="text-xs font-black text-orange-600 dark:text-orange-400 tabular-nums">
                           {typeof opt.price === 'number'
                             ? `Rp ${opt.price.toLocaleString('id-ID')}`
                             : opt.price}
@@ -260,7 +260,7 @@ export function BottomSheetPickerTrigger({
         className={`w-full bg-white dark:bg-slate-800 border rounded-xl text-left flex items-center justify-between gap-2 transition-all ${
           error
             ? 'border-red-400 ring-1 ring-red-400'
-            : 'border-slate-200 dark:border-slate-700 hover:border-orange-400 focus:border-[#FF6F00] focus:ring-2 focus:ring-orange-200 dark:focus:ring-orange-900'
+            : 'border-slate-200 dark:border-slate-700 hover:border-orange-400 focus:border-orange-500 focus:ring-2 focus:ring-orange-200 dark:focus:ring-orange-900'
         } ${
           disabled
             ? 'bg-slate-100 dark:bg-slate-800/60 opacity-60 cursor-not-allowed'
@@ -291,7 +291,7 @@ export function BottomSheetPickerTrigger({
             )}
           </div>
           {badge && (
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-100 dark:bg-orange-950 text-[#FF6F00] shrink-0">
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-100 dark:bg-orange-950 text-orange-600 dark:text-orange-400 shrink-0">
               {badge}
             </span>
           )}
